@@ -720,6 +720,40 @@ struct AgentUsageTests {
         #expect(await gate.admit(.codex, now: now.addingTimeInterval(121)) == .request)
     }
 
+    @Test func aCheckThatNeverReachedTheProviderDoesNotCountAgainstPacing() async {
+        let gate = AgentUsageThrottle()
+        #expect(await gate.admit(.claude, now: now) == .request)
+        await gate.release(.claude)  // offline: nothing was sent
+        #expect(await gate.admit(.claude, now: now.addingTimeInterval(2)) == .request)
+        // A 429 backoff still holds after a release.
+        _ = await gate.rateLimited(.codex, retryAfter: "600", now: now)
+        await gate.release(.codex)
+        #expect(await gate.admit(.codex, now: now.addingTimeInterval(1)) == .throttled(until: now.addingTimeInterval(900)))
+    }
+
+    @Test func onlyConnectionFailuresCountAsOffline() {
+        for code: URLError.Code in [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .dnsLookupFailed] {
+            #expect(AgentAccountUsage.isOffline(URLError(code)))
+        }
+        // A slow or failing server reached over the network is a normal failure.
+        for code: URLError.Code in [.timedOut, .badServerResponse, .cancelled, .secureConnectionFailed] {
+            #expect(!AgentAccountUsage.isOffline(URLError(code)))
+        }
+        #expect(!AgentAccountUsage.isOffline(CocoaError(.fileReadNoPermission)))
+    }
+
+    @MainActor @Test func networkRetriesBackOffForAboutAMinuteThenStop() {
+        let delays = (0..<6).map { AgentUsageMonitor.networkRetryDelay(after: $0) }
+        #expect(delays == [.seconds(2), .seconds(4), .seconds(8), .seconds(16), .seconds(32), nil])
+    }
+
+    @Test func readingsAreStaleAfterTwoCheckIntervals() {
+        #expect(AgentUsageThrottle.staleAfter(for: .claude) == 600)
+        #expect(AgentUsageThrottle.staleAfter(for: .codex) == 240)
+        let status = AgentUsageStatus(kind: .codex, allowances: [], detail: "", checkedAt: now)
+        #expect(status.waitingForNetwork == false)
+    }
+
     @Test func rateLimitKeepsShowingLastGoodWindowsUntilTheyReset() async {
         let gate = AgentUsageThrottle()
         let good = AgentUsageStatus(

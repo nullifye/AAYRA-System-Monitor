@@ -64,6 +64,9 @@ struct AgentUsageStatus: Equatable, Identifiable, Sendable {
     let checkedAt: Date?
     /// Shown in the detail panel only, so the cards keep their height.
     var facts: [AgentFact] = []
+    /// The check never reached the provider (no connection, DNS failure…). It isn't counted against the
+    /// provider's pacing, and the monitor tries again shortly instead of waiting for the next check.
+    var waitingForNetwork = false
     var id: Kind { kind }
 
     /// Matches the headline on the account card: the allowance that runs out first.

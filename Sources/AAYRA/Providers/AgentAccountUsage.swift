@@ -81,6 +81,18 @@ actor AgentUsageThrottle {
         kind == .claude ? 300 : 120
     }
 
+    /// Readings older than two check intervals are out of date: 10 minutes for Claude, 4 for the others.
+    static func staleAfter(for kind: AgentUsageStatus.Kind) -> TimeInterval {
+        2 * minimumInterval(for: kind)
+    }
+
+    /// A request that never reached the provider doesn't count against its pacing, so the next check
+    /// (or a quick retry once the network is back) can go straight out. Backoff after a 429 is unaffected.
+    func release(_ kind: AgentUsageStatus.Kind) {
+        lastAttempt[kind] = nil
+        save()
+    }
+
     func admit(_ kind: AgentUsageStatus.Kind, now: Date = Date()) -> Admission {
         if let date = retryDate(for: kind, now: now) { return .throttled(until: date) }
         if let last = lastAttempt[kind], now.timeIntervalSince(last) < Self.minimumInterval(for: kind),
@@ -233,9 +245,10 @@ enum AgentAccountUsage {
             let status = await send(
                 try request("retrieveUserQuota", body: ["project": project]), kind: .gemini, now: now,
                 parse: parseGeminiQuota, facts: { _, _ in [] })
-            await gate.record(status)
+            if !status.waitingForNetwork { await gate.record(status) }
             return status
         } catch {
+            if isOffline(error) { return await offline(.gemini, now: now) }
             let status = await failed(.gemini, reason: "Could not read Gemini account quota", now: now)
             await gate.record(status)
             return status
@@ -420,7 +433,28 @@ enum AgentAccountUsage {
         case .request: break
         }
         let status = await send(request, kind: kind, now: now, parse: parse, facts: facts)
-        await gate.record(status)
+        if !status.waitingForNetwork { await gate.record(status) }
+        return status
+    }
+
+    /// Errors meaning the request never reached the provider: no route, no DNS, link dropped. A timeout is
+    /// not one of them, since the server may be slow rather than unreachable.
+    static func isOffline(_ error: Error) -> Bool {
+        guard let error = error as? URLError else { return false }
+        switch error.code {
+        case .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
+            .dataNotAllowed, .internationalRoamingOff, .callIsActive:
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The last good numbers, marked as waiting for the network; the attempt doesn't count against pacing.
+    private static func offline(_ kind: AgentUsageStatus.Kind, now: Date) async -> AgentUsageStatus {
+        await AgentUsageThrottle.shared.release(kind)
+        var status = await failed(kind, reason: "No network connection", now: now)
+        status.waitingForNetwork = true
         return status
     }
 
@@ -473,6 +507,7 @@ enum AgentAccountUsage {
                 ? .unavailable(kind, "Usage service returned no current allowance windows")
                 : .init(kind: kind, allowances: allowances, detail: "", checkedAt: Date(), facts: facts(data, now))
         } catch {
+            if isOffline(error) { return await offline(kind, now: now) }
             // Do not interpolate system errors: some may include request headers or URLs.
             return await failed(kind, reason: "Could not reach the usage service", now: now)
         }

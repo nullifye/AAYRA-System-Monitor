@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import Observation
 import SwiftUI
 
@@ -116,24 +117,114 @@ final class AgentUsageMonitor {
             perchChecked = false
             perchCheckedAt = nil
         }
+        // A full check supersedes any quick network retry in flight.
+        cancelNetworkRetry()
         Task { [weak self] in
-            let fresh = await Task.detached(priority: .utility) { () async -> [AgentUsageStatus.Kind: AgentUsageStatus] in
-                await withTaskGroup(of: AgentUsageStatus.self) { group in
-                    for kind in kinds { group.addTask { await Self.account(kind) } }
-                    var result: [AgentUsageStatus.Kind: AgentUsageStatus] = [:]
-                    for await status in group { result[status.kind] = status }
-                    return result
-                }
-            }.value
+            let fresh = await Self.accounts(kinds)
             self?.statuses.merge(fresh) { _, new in new }
             let context = await contextTask.value
             self?.contextReadings.merge(context) { _, new in new }
             self?.isRefreshing = false
+            self?.scheduleNetworkRetry()
             if let self, self.pendingPanelRefresh {
                 self.pendingPanelRefresh = false
                 self.refresh()
             }
         }
+    }
+
+    // MARK: Network retries
+
+    /// Whether the Agent Usage panel is showing. While it isn't, only pinned agents may be contacted.
+    @ObservationIgnored var isPanelOpen = false {
+        didSet { if !isPanelOpen { scheduleNetworkRetry() } }
+    }
+    @ObservationIgnored private var networkRetry: Task<Void, Never>?
+    @ObservationIgnored private var networkRetryAttempt = 0
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    /// The last path state seen; nil until the first report, so starting up isn't mistaken for a return.
+    @ObservationIgnored private var networkWasSatisfied: Bool?
+
+    /// Waits between quick retries of a check that couldn't reach the network: about a minute in all,
+    /// covering the moments after launch or wake before the connection is up.
+    static func networkRetryDelay(after attempt: Int) -> Duration? {
+        attempt < 5 ? .seconds(2 << attempt) : nil
+    }
+
+    /// Agents still waiting for the network that may be contacted now: shown agents while the panel is
+    /// open, pinned ones otherwise. Unticked agents are never contacted.
+    private var waitingKinds: [AgentUsageStatus.Kind] {
+        let allowed = Set((isPanelOpen ? shownTools : menuBarTools).compactMap(\.account))
+        return statuses.values.filter { $0.waitingForNetwork && allowed.contains($0.kind) }.map(\.kind)
+    }
+
+    private func cancelNetworkRetry() {
+        networkRetry?.cancel()
+        networkRetry = nil
+    }
+
+    private func scheduleNetworkRetry(immediately: Bool = false) {
+        let kinds = waitingKinds
+        guard !kinds.isEmpty else {
+            cancelNetworkRetry()
+            networkRetryAttempt = 0
+            return
+        }
+        watchNetworkPath()
+        if immediately {
+            cancelNetworkRetry()
+            networkRetryAttempt = 0
+        }
+        guard networkRetry == nil, !isRefreshing else { return }
+        guard let delay = immediately ? .zero : Self.networkRetryDelay(after: networkRetryAttempt) else {
+            // Every quick retry failed: keep the last values and leave it to the next regular check, or
+            // to the network coming back.
+            networkRetryAttempt = 0
+            return
+        }
+        networkRetryAttempt += 1
+        networkRetry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self else { return }
+            let current = self.waitingKinds
+            let fresh = current.isEmpty ? [:] : await Self.accounts(current)
+            guard !Task.isCancelled else { return }
+            self.statuses.merge(fresh) { _, new in new }
+            self.networkRetry = nil
+            self.scheduleNetworkRetry()
+        }
+    }
+
+    /// Retries at once when macOS reports a usable connection again, e.g. after wake or rejoining Wi-Fi.
+    private func watchNetworkPath() {
+        guard pathMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let satisfied = path.status == .satisfied
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    let cameBack = satisfied && self.networkWasSatisfied == false
+                    self.networkWasSatisfied = satisfied
+                    if cameBack { self.scheduleNetworkRetry(immediately: true) }
+                }
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "AAYRA.agentNetworkPath", qos: .utility))
+        pathMonitor = monitor
+    }
+
+    nonisolated private static func accounts(
+        _ kinds: [AgentUsageStatus.Kind]
+    ) async -> [AgentUsageStatus.Kind: AgentUsageStatus] {
+        await Task.detached(priority: .utility) {
+            await withTaskGroup(of: AgentUsageStatus.self) { group in
+                for kind in kinds { group.addTask { await Self.account(kind) } }
+                var result: [AgentUsageStatus.Kind: AgentUsageStatus] = [:]
+                for await status in group { result[status.kind] = status }
+                return result
+            }
+        }.value
     }
 
     nonisolated private static func account(_ kind: AgentUsageStatus.Kind) async -> AgentUsageStatus {
@@ -216,6 +307,7 @@ final class AgentUsageWindow: NSObject {
         DetailPresenter.shared.closeAll()
         timer?.invalidate()
         timer = nil
+        monitor.isPanelOpen = false
         eventMonitors.forEach(NSEvent.removeMonitor)
         eventMonitors.removeAll()
         anchor?.highlight(false)
@@ -250,6 +342,7 @@ final class AgentUsageWindow: NSObject {
         #if DEBUG
             DebugLayers.dumpLater(panel, name: "agent-panel")
         #endif
+        monitor.isPanelOpen = true
         monitor.refresh()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { [weak self] _ in
@@ -496,13 +589,15 @@ private struct AgentProviderCard: View {
         Card {
             AgentToolIcon(tool: tool)
         } header: {
+            Text(tool.name).font(.body.weight(.semibold)).lineLimit(1)
+            if let checked = status.checkedAt, !status.allowances.isEmpty {
+                StaleMark(checkedAt: checked, staleAfter: AgentUsageThrottle.staleAfter(for: status.kind))
+            }
+            Spacer(minLength: 8)
             if let percent = tightest?.remainingPercent {
-                MeterHeader(
-                    title: tool.name, value: "\(AllowanceFormat.percent(left: percent, showUsed: showUsed))%",
-                    suffix: showUsed ? "used" : "left")
+                BigValue(
+                    "\(AllowanceFormat.percent(left: percent, showUsed: showUsed))%", suffix: showUsed ? "used" : "left")
             } else {
-                Text(tool.name).font(.body.weight(.semibold)).lineLimit(1)
-                Spacer(minLength: 8)
                 Text("Unavailable").font(.callout).foregroundStyle(.secondary)
             }
         } details: {
@@ -561,6 +656,26 @@ private struct AgentProviderCard: View {
                 .help(
                     "Session context is a last-response estimate; cache reuse is today's cached share of prompt input. Neither is account allowance."
                 )
+            }
+        }
+    }
+}
+
+/// A small clock beside an agent's name while its numbers are older than two check intervals, e.g.
+/// after the network was down or the service kept refusing. Rechecked every minute.
+private struct StaleMark: View {
+    let checkedAt: Date
+    let staleAfter: TimeInterval
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            if timeline.date.timeIntervalSince(checkedAt) > staleAfter {
+                let time = checkedAt.formatted(date: .omitted, time: .shortened)
+                Image(systemName: "clock")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help("Last checked \(time); these numbers may be out of date")
+                    .accessibilityLabel("Out of date, last checked \(time)")
             }
         }
     }

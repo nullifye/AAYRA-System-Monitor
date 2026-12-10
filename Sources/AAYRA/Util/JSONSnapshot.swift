@@ -10,8 +10,6 @@ import Foundation
 /// left out, never shown as zero.
 enum JSONSnapshot {
     static let schema = "aayra.snapshot.v1"
-    /// Agent readings older than this are marked stale: two of Claude's five-minute check intervals.
-    static let staleAfter: TimeInterval = 600
 
     enum Section: String, CaseIterable, Sendable { case system, agents }
 
@@ -123,7 +121,8 @@ enum JSONSnapshot {
                 let age = status.checkedAt.map { max(0, Int(now.timeIntervalSince($0))) }
                 let agent = Agent(
                     name: status.kind.rawValue, checkedAt: status.checkedAt, ageSeconds: age,
-                    stale: age.map { Double($0) > staleAfter } ?? true,
+                    // The same rule as the panel's clock mark: older than two check intervals.
+                    stale: age.map { Double($0) > AgentUsageThrottle.staleAfter(for: status.kind) } ?? true,
                     allowances: status.allowances.map { allowance in
                         let left = allowance.remainingPercent.map { (($0 * 10).rounded()) / 10 }
                         return .init(

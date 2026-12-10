@@ -19,8 +19,17 @@ struct SSDHealthTests {
         #expect(!health(remaining: 0.4).hasSMARTWarning)  // ordinary wear isn't a SMART failure
         #expect(health(warning: true).hasSMARTWarning)
         #expect(health(errors: 1).hasSMARTWarning)
-        #expect(health(spare: 10).hasSMARTWarning)
+        #expect(!health(spare: 10).hasSMARTWarning)  // at the threshold is not below it
+        #expect(health(spare: 9).hasSMARTWarning)
         #expect(health(spare: 9).condition == "Check Drive")
         #expect(!health(spare: 0, threshold: 0).hasSMARTWarning)  // no published threshold
+    }
+
+    /// Apple SSDs ship with a 99% spare threshold and report 99% spare when healthy (e.g. AP0256Z).
+    @Test func appleSSDAtItsFactoryThresholdIsHealthy() {
+        let apple = health(remaining: 0.95, spare: 99, threshold: 99)
+        #expect(!apple.hasSMARTWarning)
+        #expect(apple.condition == "Good")
+        #expect(health(spare: 98, threshold: 99).hasSMARTWarning)
     }
 }

@@ -29,8 +29,10 @@ struct SSDHealth: Equatable {
     var hasCriticalWarning: Bool
 
     /// SMART indicators that warrant checking the drive; wear alone is not a failure warning.
+    /// Spare counts only once it falls *below* the threshold, as NVMe defines it (Critical Warning bit 0).
+    /// Apple SSDs ship with a 99% threshold and commonly report exactly 99% spare when healthy.
     var hasSMARTWarning: Bool {
-        hasCriticalWarning || mediaErrors > 0 || (availableSpareThreshold > 0 && availableSpare <= availableSpareThreshold)
+        hasCriticalWarning || mediaErrors > 0 || (availableSpareThreshold > 0 && availableSpare < availableSpareThreshold)
     }
 
     /// Plain-language summary in the spirit of Disk Utility's "Verified / Failing".

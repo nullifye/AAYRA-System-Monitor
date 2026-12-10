@@ -126,7 +126,7 @@ enum AgentUsageProvider {
                     let reset = AgentLocalTokens.date(meter["resets_at"]),
                     reset > now, reset < now.addingTimeInterval(35 * 86_400)
                 else { return nil }
-                let label = minutes == 300 ? "5-hour" : minutes == 10_080 ? "Weekly" : "\(minutes)-minute"
+                let label = AgentAccountUsage.windowTitle(seconds: Double(minutes) * 60) ?? "\(minutes)-minute"
                 return .init(
                     name: label, remaining: "\(Int((100 - used).rounded()))% remaining",
                     resetsAt: reset, remainingPercent: 100 - used)

@@ -159,6 +159,52 @@ struct AgentUsageTests {
         #expect(AgentAccountUsage.parseCodexUsage(Data("{\"rate_limit\":null}".utf8), now: now).isEmpty)
     }
 
+    @Test func codexWindowsAreNamedByTheirReportedLength() {
+        // The Free plan's only window is 30 days long: it must not be called "5-hour".
+        let free = """
+            {"rate_limit":{"primary_window":{"used_percent":0,"reset_at":1800003600,"limit_window_seconds":2592000}}}
+            """
+        #expect(AgentAccountUsage.parseCodexUsage(Data(free.utf8), now: now).map(\.name) == ["30-day"])
+
+        let paid = """
+            {"rate_limit":{"primary_window":{"used_percent":20,"reset_at":1800003600,"limit_window_seconds":18000},
+             "secondary_window":{"used_percent":40,"reset_at":1800086400,"limit_window_seconds":604800}}}
+            """
+        #expect(AgentAccountUsage.parseCodexUsage(Data(paid.utf8), now: now).map(\.name) == ["5-hour", "Weekly"])
+
+        let unnamed = """
+            {"rate_limit":{"primary_window":{"used_percent":20,"reset_at":1800003600},
+             "secondary_window":{"used_percent":40,"reset_at":1800086400,"limit_window_seconds":0}}}
+            """
+        #expect(AgentAccountUsage.parseCodexUsage(Data(unnamed.utf8), now: now).map(\.name) == ["5-hour", "Weekly"])
+
+        let sameLength = """
+            {"rate_limit":{"primary_window":{"used_percent":20,"reset_at":1800003600,"limit_window_seconds":604800},
+             "secondary_window":{"used_percent":40,"reset_at":1800086400,"limit_window_seconds":604800}}}
+            """
+        #expect(
+            AgentAccountUsage.parseCodexUsage(Data(sameLength.utf8), now: now).map(\.name) == ["Weekly", "Secondary weekly"])
+    }
+
+    @Test func windowTitlesCoverCommonAndUnusualLengths() {
+        #expect(AgentAccountUsage.windowTitle(seconds: 18_000) == "5-hour")
+        #expect(AgentAccountUsage.windowTitle(seconds: 86_400) == "Daily")
+        #expect(AgentAccountUsage.windowTitle(seconds: 604_800) == "Weekly")
+        #expect(AgentAccountUsage.windowTitle(seconds: 2_592_000) == "30-day")
+        #expect(AgentAccountUsage.windowTitle(seconds: 1_800) == "30-minute")
+        #expect(AgentAccountUsage.windowTitle(seconds: 0) == nil)
+        #expect(AgentAccountUsage.windowTitle(seconds: nil) == nil)
+        #expect(AgentAccountUsage.windowTitle(seconds: .infinity) == nil)
+    }
+
+    @Test func codexLocalSnapshotNamesLongWindowsInDays() {
+        let observed = ISO8601DateFormatter().string(from: now)
+        let text = """
+            {"type":"event_msg","timestamp":"\(observed)","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":5,"window_minutes":43200,"resets_at":1800003600}}}}
+            """
+        #expect(AgentUsageProvider.parseCodex(Data(text.utf8), now: now).map(\.name) == ["30-day"])
+    }
+
     @Test func signInFailuresOfferRecoveryWithoutResponseContent() {
         #expect(AgentAccountUsage.httpFailure(200) == nil)
         #expect(AgentAccountUsage.httpFailure(401)?.contains("sign in again") == true)

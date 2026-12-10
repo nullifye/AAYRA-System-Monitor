@@ -592,25 +592,45 @@ enum AgentAccountUsage {
             .joined(separator: " ")
     }
 
+    /// "5-hour", "weekly", "daily", "30-day": a window's length, from the seconds the provider reports.
     private static func windowName(seconds: Double) -> String {
         switch seconds {
         case 18_000: "5-hour"
         case 604_800: "weekly"
         case 86_400: "daily"
-        default: seconds >= 86_400 ? "\(Int(seconds / 86_400))-day" : "\(Int(seconds / 3_600))-hour"
+        default:
+            seconds >= 86_400
+                ? "\(Int((seconds / 86_400).rounded()))-day"
+                : seconds >= 3_600 ? "\(Int((seconds / 3_600).rounded()))-hour" : "\(Int((seconds / 60).rounded()))-minute"
         }
     }
 
+    /// The same as an allowance's name: "5-hour", "Weekly", "30-day". Nil for a length that isn't usable.
+    static func windowTitle(seconds: Double?) -> String? {
+        guard let seconds, seconds.isFinite, seconds >= 60 else { return nil }
+        let name = windowName(seconds: seconds)
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Each window is named by the length Codex reports, so a plan whose first window is monthly (Free)
+    /// isn't shown as "5-hour". The usual names stand in only when no length is reported.
     static func parseCodexUsage(_ data: Data, now: Date) -> [AgentAllowance] {
         guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
             let limits = root["rate_limit"] as? [String: Any]
         else { return [] }
-        return [("primary_window", "5-hour"), ("secondary_window", "Weekly")].compactMap { key, name in
+        var windows: [AgentAllowance] = []
+        for (key, fallback) in [("primary_window", "5-hour"), ("secondary_window", "Weekly")] {
             guard let window = limits[key] as? [String: Any],
                 let used = (window["used_percent"] as? NSNumber)?.doubleValue
-            else { return nil }
-            return allowance(name: name, used: used, reset: AgentLocalTokens.date(window["reset_at"]), now: now)
+            else { continue }
+            var name = windowTitle(seconds: number(window["limit_window_seconds"])) ?? fallback
+            // Two windows of the same length would share a name, which is also the row's id.
+            if windows.contains(where: { $0.name == name }) { name = "Secondary \(name.lowercased())" }
+            if let allowance = allowance(name: name, used: used, reset: AgentLocalTokens.date(window["reset_at"]), now: now) {
+                windows.append(allowance)
+            }
         }
+        return windows
     }
 
     static func parseOpenCodeGo(_ data: Data, now: Date) -> [AgentAllowance] {

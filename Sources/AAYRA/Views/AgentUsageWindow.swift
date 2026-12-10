@@ -79,7 +79,8 @@ final class AgentUsageMonitor {
         statuses[kind] ?? .unavailable(kind, isRefreshing ? "Checking…" : "Not checked yet")
     }
 
-    func refresh(menuBarOnly: Bool = false) {
+    /// `manual` is the panel's Refresh button: the only check that runs the Antigravity CLI once it has a reading.
+    func refresh(menuBarOnly: Bool = false, manual: Bool = false) {
         guard !isRefreshing else {
             if !menuBarOnly && refreshesMenuBarOnly { pendingPanelRefresh = true }
             return
@@ -120,7 +121,7 @@ final class AgentUsageMonitor {
         // A full check supersedes any quick network retry in flight.
         cancelNetworkRetry()
         Task { [weak self] in
-            let fresh = await Self.accounts(kinds)
+            let fresh = await Self.accounts(kinds, manual: manual)
             self?.statuses.merge(fresh) { _, new in new }
             let context = await contextTask.value
             self?.contextReadings.merge(context) { _, new in new }
@@ -215,11 +216,11 @@ final class AgentUsageMonitor {
     }
 
     nonisolated private static func accounts(
-        _ kinds: [AgentUsageStatus.Kind]
+        _ kinds: [AgentUsageStatus.Kind], manual: Bool = false
     ) async -> [AgentUsageStatus.Kind: AgentUsageStatus] {
         await Task.detached(priority: .utility) {
             await withTaskGroup(of: AgentUsageStatus.self) { group in
-                for kind in kinds { group.addTask { await Self.account(kind) } }
+                for kind in kinds { group.addTask { await Self.account(kind, manual: manual) } }
                 var result: [AgentUsageStatus.Kind: AgentUsageStatus] = [:]
                 for await status in group { result[status.kind] = status }
                 return result
@@ -227,7 +228,7 @@ final class AgentUsageMonitor {
         }.value
     }
 
-    nonisolated private static func account(_ kind: AgentUsageStatus.Kind) async -> AgentUsageStatus {
+    nonisolated private static func account(_ kind: AgentUsageStatus.Kind, manual: Bool) async -> AgentUsageStatus {
         switch kind {
         case .claude: await AgentAccountUsage.claude()
         case .codex: await AgentAccountUsage.codex()
@@ -235,7 +236,37 @@ final class AgentUsageMonitor {
         case .gemini: await AgentAccountUsage.gemini()
         case .openCode:
             if let go = await AgentAccountUsage.openCodeGo() { go } else { AgentUsageProvider.openCode() }
+        case .amp: await AgentAccountUsage.amp()
+        case .antigravity: await AgentAccountUsage.antigravity(manual: manual)
+        case .openRouter: await AgentAccountUsage.openRouter()
+        case .zai: await AgentAccountUsage.zai()
+        case .ollama: await AgentAccountUsage.ollama()
         }
+    }
+
+    // MARK: API keys
+
+    @ObservationIgnored private var keyObserver: NSObjectProtocol?
+
+    init() {
+        keyObserver = NotificationCenter.default.addObserver(
+            forName: .aayraAgentKeysChanged, object: nil, queue: .main
+        ) { [weak self] note in
+            let slug = note.object as? String
+            MainActor.assumeIsolated { self?.keysChanged(slug: slug) }
+        }
+    }
+
+    /// A key was saved or removed in Settings: forget the old reading, show the agent once it has a key,
+    /// and check it again when it's shown.
+    private func keysChanged(slug: String?) {
+        guard let kind = AgentUsageStatus.Kind.allCases.first(where: { $0.slug == slug }),
+            let tool = AgentTool.allCases.first(where: { $0.account == kind })
+        else { return }
+        detected = AgentTool.detectedOnThisMac()
+        statuses[kind] = nil
+        if AgentKeyStore.isConfigured(kind), choices[tool.rawValue] == nil { setShown(tool, true) }
+        if isPanelOpen, isShown(tool) { refresh() }
     }
 }
 
@@ -556,7 +587,7 @@ private struct AgentUsageView: View {
             }
             .imageScale(choosing ? .large : .medium)  // the Done tick, a little bigger
             .help(choosing ? "Done" : "Choose which agents to show")
-            Button("Refresh", systemImage: "arrow.clockwise") { monitor.refresh() }
+            Button("Refresh", systemImage: "arrow.clockwise") { monitor.refresh(manual: true) }
                 .disabled(monitor.isRefreshing || choosing)
                 .help("Refresh account limits and local tokens")
         }
@@ -597,7 +628,7 @@ private struct AgentProviderCard: View {
             if let percent = tightest?.remainingPercent {
                 BigValue(
                     "\(AllowanceFormat.percent(left: percent, showUsed: showUsed))%", suffix: showUsed ? "used" : "left")
-            } else {
+            } else if status.facts.isEmpty || !status.detail.isEmpty {
                 Text("Unavailable").font(.callout).foregroundStyle(.secondary)
             }
         } details: {
@@ -637,12 +668,22 @@ private struct AgentProviderCard: View {
                     .help(resetClock ? "Click to show a countdown" : "Click to show the reset time")
                 }
             }
-            HStack(spacing: 10) {
-                Stat(label: "Today", value: AgentUsageStyle.tokens(localTokens, checked: tokensChecked))
-                if !status.allowances.isEmpty, !status.detail.isEmpty {
-                    Spacer(minLength: 0)
-                    Text(status.detail).truncationMode(.tail)
+            // Account-only agents report a balance or plan without a resetting limit.
+            if status.allowances.isEmpty, status.detail.isEmpty {
+                ForEach(status.facts.prefix(2)) { fact in
+                    Stat(label: fact.label, value: fact.value)
                 }
+            }
+            if tool.keepsLocalTokens {
+                HStack(spacing: 10) {
+                    Stat(label: "Today", value: AgentUsageStyle.tokens(localTokens, checked: tokensChecked))
+                    if !status.allowances.isEmpty, !status.detail.isEmpty {
+                        Spacer(minLength: 0)
+                        Text(status.detail).truncationMode(.tail)
+                    }
+                }
+            } else if !status.allowances.isEmpty, !status.detail.isEmpty {
+                Text(status.detail).truncationMode(.tail)
             }
             if status.allowances.isEmpty, !status.detail.isEmpty {
                 Text(status.detail)
@@ -807,6 +848,10 @@ private struct AgentChooser: View {
         let kind: String
         if tool.reportsContextFill {
             kind = "Context fill (local snapshots)"
+        } else if let account = tool.account, !tool.keepsLocalTokens {
+            kind =
+                account.usesAPIKey && !AgentKeyStore.isConfigured(account)
+                ? "Account limits · add an API key in Settings" : "Account limits"
         } else if tool.account != nil {
             kind = "Account limits + local tokens"
         } else if tool.readsLocalContext {
@@ -899,7 +944,7 @@ private struct AgentLocalCard: View {
                     AgentToolIcon(tool: tool, size: 16)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(tool.name).foregroundStyle(.primary)
-                        if !tool.reportsContextFill {
+                        if tool.keepsLocalTokens {
                             Text(
                                 "\(AgentUsageStyle.tokens(monitor.localTokens[tool], checked: monitor.localTokensChecked)) tokens today"
                             )
@@ -948,14 +993,22 @@ private struct AgentDetail: View {
             } ?? [],
             icon: AnyView(AgentToolIcon(tool: tool, size: 36))
         ) {
-            ModelBreakdown(title: "By Model", usage: usage, tint: tool.tint, checked: monitor.localTokensChecked)
-            if showProjects { ProjectBreakdown(tool: tool, usage: usage, checked: monitor.localTokensChecked) }
+            if tool.keepsLocalTokens {
+                ModelBreakdown(title: "By Model", usage: usage, tint: tool.tint, checked: monitor.localTokensChecked)
+                if showProjects { ProjectBreakdown(tool: tool, usage: usage, checked: monitor.localTokensChecked) }
+            } else if let status {
+                AccountDetail(status: status)
+            }
             if tool == .openCode {
                 OpenCodeUsageInfo(reading: monitor.contextReadings[tool], usage: usage)
             }
         } trailing: {
-            TokenTypeBreakdown(usage: usage, checked: monitor.localTokensChecked)
-            if let status { AccountDetail(status: status) }
+            if tool.keepsLocalTokens {
+                TokenTypeBreakdown(usage: usage, checked: monitor.localTokensChecked)
+                if let status { AccountDetail(status: status) }
+            } else {
+                AccountSourceInfo(tool: tool)
+            }
             if tool == .openCode { OpenCodeResponseInfo(reading: monitor.contextReadings[tool]) }
             if tool.readsLocalContext && tool != .openCode {
                 DetailSection("Context Usage") {
@@ -978,6 +1031,7 @@ private struct AgentDetail: View {
     }
 
     private func subtitle(_ usage: AgentTokenUsage?) -> String {
+        if !tool.keepsLocalTokens { return "Account usage" }
         if let usage { return "Today · \(usage.total.formatted()) tokens on this Mac" }
         return monitor.localTokensChecked ? "No local usage recorded today" : "Scanning local usage…"
     }
@@ -1344,6 +1398,28 @@ private struct TokenTypeBreakdown: View {
     }
 }
 
+/// Where an account-only agent's numbers come from, beside its account details.
+private struct AccountSourceInfo: View {
+    let tool: AgentTool
+
+    var body: some View {
+        DetailSection("Source") {
+            Text(text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var text: String {
+        switch tool {
+        case .amp: "Runs `amp usage`, which uses your Amp CLI sign-in. AAYRA never reads Amp's credentials."
+        case .antigravity:
+            "Runs `agy usage --json` only when you press Refresh (or once after launch), as Google asks apps not to poll."
+        case .openRouter, .zai, .ollama:
+            "Uses the API key saved in Settings → Agent API Keys, kept in AAYRA's own Keychain item."
+        default: tool.dataHint
+        }
+    }
+}
+
 /// The account's limits with exact reset times, and how fresh they are.
 private struct AccountDetail: View {
     let status: AgentUsageStatus
@@ -1414,6 +1490,11 @@ extension AgentUsageStatus.Kind {
         case .copilot: address = "https://github.com/settings/billing"
         case .openCode: return nil
         case .gemini: address = "https://geminicli.com/docs/quota-and-pricing/"
+        case .amp: address = "https://ampcode.com/settings"
+        case .antigravity: return nil
+        case .openRouter: address = "https://openrouter.ai/settings/credits"
+        case .zai: address = "https://z.ai/manage-apikey/subscription"
+        case .ollama: address = "https://ollama.com/settings"
         }
         return URL(string: address)
     }
@@ -1435,6 +1516,11 @@ extension AgentTool {
         case .cherryStudio: "leaf.fill"
         case .zcode: "z.circle.fill"
         case .perch: "bird.fill"
+        case .amp: "bolt.fill"
+        case .antigravity: "arrow.up.circle.fill"
+        case .openRouter: "arrow.triangle.branch"
+        case .zai: "z.square.fill"
+        case .ollama: "hare.fill"
         }
     }
 
@@ -1454,6 +1540,11 @@ extension AgentTool {
         case .cherryStudio: .pink
         case .zcode: .indigo
         case .perch: Color(red: 47 / 255, green: 94 / 255, blue: 67 / 255)  // brand patina green
+        case .amp: .red
+        case .antigravity: .blue
+        case .openRouter: .indigo
+        case .zai: .cyan
+        case .ollama: .gray
         }
     }
 }

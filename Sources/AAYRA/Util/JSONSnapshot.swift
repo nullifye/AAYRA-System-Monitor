@@ -105,15 +105,7 @@ enum JSONSnapshot {
     static func percent(_ fraction: Double) -> Double { (fraction * 1_000).rounded() / 10 }
 
     /// Stable lowercase keys, so scripts don't depend on display names.
-    static func id(_ kind: AgentUsageStatus.Kind) -> String {
-        switch kind {
-        case .claude: "claude"
-        case .codex: "codex"
-        case .copilot: "copilot"
-        case .openCode: "opencode"
-        case .gemini: "gemini"
-        }
-    }
+    static func id(_ kind: AgentUsageStatus.Kind) -> String { kind.slug }
 
     static func agents(_ statuses: [AgentUsageStatus], now: Date) -> [String: Agent] {
         Dictionary(

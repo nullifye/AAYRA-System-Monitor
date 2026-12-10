@@ -164,6 +164,9 @@ enum AgentLocalTokens {
         case .perch:
             // Perch reports context fill, not a token ledger; its card reads thread snapshots instead.
             return nil
+        case .amp, .antigravity, .openRouter, .zai, .ollama:
+            // Account usage only: nothing on this Mac records their tokens.
+            return nil
         }
     }
 

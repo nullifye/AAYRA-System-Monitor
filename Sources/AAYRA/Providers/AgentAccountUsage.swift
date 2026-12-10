@@ -1,7 +1,7 @@
 import Foundation
 import Security
 
-private final class RejectUsageRedirects: NSObject, URLSessionTaskDelegate {
+final class RejectUsageRedirects: NSObject, URLSessionTaskDelegate {
     func urlSession(
         _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
@@ -82,8 +82,25 @@ actor AgentUsageThrottle {
     }
 
     /// Readings older than two check intervals are out of date: 10 minutes for Claude, 4 for the others.
+    /// Antigravity is read only when you press Refresh, so its age says nothing about being out of date.
     static func staleAfter(for kind: AgentUsageStatus.Kind) -> TimeInterval {
-        2 * minimumInterval(for: kind)
+        kind == .antigravity ? .infinity : 2 * minimumInterval(for: kind)
+    }
+
+    /// The last result this launch, else the last good allowance saved before it; nil when there's neither.
+    func lastReading(_ kind: AgentUsageStatus.Kind, now: Date = Date()) -> AgentUsageStatus? {
+        lastResult[kind] ?? current(kind, now: now)
+    }
+
+    /// Drops everything known about a provider, e.g. after its API key is replaced or removed, so the next
+    /// check asks at once and old numbers from another account are never shown.
+    func forget(_ kind: AgentUsageStatus.Kind) {
+        nextAttempt[kind] = nil
+        consecutiveFailures[kind] = nil
+        lastAttempt[kind] = nil
+        lastResult[kind] = nil
+        lastGood[kind] = nil
+        save()
     }
 
     /// A request that never reached the provider doesn't count against its pacing, so the next check
@@ -422,9 +439,10 @@ enum AgentAccountUsage {
         return Credential(accessToken: token, accountID: tokens["account_id"] as? String)
     }
 
-    private static func fetch(
+    static func fetch(
         _ request: URLRequest, kind: AgentUsageStatus.Kind, now: Date,
-        parse: (Data, Date) -> [AgentAllowance], facts: (Data, Date) -> [AgentFact] = { _, _ in [] }
+        parse: (Data, Date) -> [AgentAllowance], facts: (Data, Date) -> [AgentFact] = { _, _ in [] },
+        explain: (Data) -> String? = { _ in nil }
     ) async -> AgentUsageStatus {
         let gate = AgentUsageThrottle.shared
         switch await gate.admit(kind, now: now) {
@@ -432,7 +450,7 @@ enum AgentAccountUsage {
         case .throttled(let retry): return await failed(kind, rateLimitedUntil: retry, now: now)
         case .request: break
         }
-        let status = await send(request, kind: kind, now: now, parse: parse, facts: facts)
+        let status = await send(request, kind: kind, now: now, parse: parse, facts: facts, explain: explain)
         if !status.waitingForNetwork { await gate.record(status) }
         return status
     }
@@ -451,7 +469,7 @@ enum AgentAccountUsage {
     }
 
     /// The last good numbers, marked as waiting for the network; the attempt doesn't count against pacing.
-    private static func offline(_ kind: AgentUsageStatus.Kind, now: Date) async -> AgentUsageStatus {
+    static func offline(_ kind: AgentUsageStatus.Kind, now: Date) async -> AgentUsageStatus {
         await AgentUsageThrottle.shared.release(kind)
         var status = await failed(kind, reason: "No network connection", now: now)
         status.waitingForNetwork = true
@@ -459,18 +477,24 @@ enum AgentAccountUsage {
     }
 
     /// The last good numbers if they are still current, otherwise just the reason.
-    private static func failed(_ kind: AgentUsageStatus.Kind, reason: String, now: Date) async -> AgentUsageStatus {
+    static func failed(_ kind: AgentUsageStatus.Kind, reason: String, now: Date) async -> AgentUsageStatus {
         await AgentUsageThrottle.shared.stale(kind, now: now, reason: reason) ?? .unavailable(kind, reason)
     }
 
-    private static func failed(_ kind: AgentUsageStatus.Kind, rateLimitedUntil retry: Date, now: Date) async -> AgentUsageStatus {
+    static func failed(_ kind: AgentUsageStatus.Kind, rateLimitedUntil retry: Date, now: Date) async -> AgentUsageStatus {
         await failed(
             kind, reason: "Usage service busy · retry after \(retry.formatted(date: .omitted, time: .shortened))", now: now)
     }
 
-    private static func send(
+    /// Shown when a saved API key is refused. Never includes the key.
+    static let rejectedKey = "API key rejected; replace it in Settings → Agent API Keys"
+
+    /// `explain` turns a successful response with no allowance into the provider's own reason, e.g. no plan.
+    /// API-key providers may report only facts (a balance, a plan) and no resetting allowance at all.
+    static func send(
         _ request: URLRequest, kind: AgentUsageStatus.Kind, now: Date,
-        parse: (Data, Date) -> [AgentAllowance], facts: (Data, Date) -> [AgentFact]
+        parse: (Data, Date) -> [AgentAllowance], facts: (Data, Date) -> [AgentFact],
+        explain: (Data) -> String? = { _ in nil }
     ) async -> AgentUsageStatus {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 10
@@ -494,6 +518,9 @@ enum AgentAccountUsage {
             if kind == .copilot, response.statusCode == 401 || response.statusCode == 403 {
                 return .unavailable(.copilot, "Existing GitHub credential cannot access Copilot quota")
             }
+            if kind.usesAPIKey, response.statusCode == 401 || response.statusCode == 403 {
+                return .unavailable(kind, rejectedKey)
+            }
             if response.statusCode == 429 {
                 let retry = await AgentUsageThrottle.shared.rateLimited(
                     kind, retryAfter: response.value(forHTTPHeaderField: "Retry-After"))
@@ -503,9 +530,15 @@ enum AgentAccountUsage {
             guard data.count <= 256_000 else { return .unavailable(kind, "Usage response is too large") }
             let allowances = parse(data, now)
             await AgentUsageThrottle.shared.succeeded(kind)
-            return allowances.isEmpty
-                ? .unavailable(kind, "Usage service returned no current allowance windows")
-                : .init(kind: kind, allowances: allowances, detail: "", checkedAt: Date(), facts: facts(data, now))
+            if allowances.isEmpty {
+                if let reason = explain(data) { return .unavailable(kind, reason) }
+                let found = facts(data, now)
+                if kind.usesAPIKey, !found.isEmpty {
+                    return .init(kind: kind, allowances: [], detail: "", checkedAt: Date(), facts: found)
+                }
+                return .unavailable(kind, "Usage service returned no current allowance windows")
+            }
+            return .init(kind: kind, allowances: allowances, detail: "", checkedAt: Date(), facts: facts(data, now))
         } catch {
             if isOffline(error) { return await offline(kind, now: now) }
             // Do not interpolate system errors: some may include request headers or URLs.
@@ -622,7 +655,7 @@ enum AgentAccountUsage {
     }
 
     /// "plus" → "Plus", "copilot_pro" → "Copilot Pro".
-    private static func planName(_ raw: String) -> String {
+    static func planName(_ raw: String) -> String {
         raw.replacingOccurrences(of: "_", with: " ").split(separator: " ").map { $0.prefix(1).uppercased() + $0.dropFirst() }
             .joined(separator: " ")
     }
@@ -718,13 +751,13 @@ enum AgentAccountUsage {
         }
     }
 
-    private static func number(_ value: Any?) -> Double? {
+    static func number(_ value: Any?) -> Double? {
         if let number = value as? NSNumber { return number.doubleValue }
         if let string = value as? String { return Double(string) }
         return nil
     }
 
-    private static func isoDate(_ text: String) -> Date? {
+    static func isoDate(_ text: String) -> Date? {
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return fractional.date(from: text) ?? ISO8601DateFormatter().date(from: text)
@@ -732,7 +765,7 @@ enum AgentAccountUsage {
 
     /// "2027-01-20" names a calendar day, not an instant. Build that day at *local* midnight: parsing it as
     /// UTC midnight would show the previous day anywhere west of Greenwich (and a made-up time everywhere).
-    private static func dateOnly(_ text: String) -> Date? {
+    static func dateOnly(_ text: String) -> Date? {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .current
@@ -740,7 +773,7 @@ enum AgentAccountUsage {
         return formatter.date(from: String(text.prefix(10)))
     }
 
-    private static func allowance(name: String, used: Double, reset: Date?, now: Date) -> AgentAllowance? {
+    static func allowance(name: String, used: Double, reset: Date?, now: Date) -> AgentAllowance? {
         guard used.isFinite, (0...100).contains(used), let reset,
             reset > now, reset < now.addingTimeInterval(35 * 86_400)
         else { return nil }

@@ -26,6 +26,11 @@ The tooltip identifies the meaning. Context readings derived from a response are
 | Cherry Studio | Saved agent transcripts and structured context snapshots when present in those recordings. |
 | ZCode | Read-only assistant message metadata, or latest non-compaction model usage in its SQLite session database. |
 | Perch AI | Existing thread context snapshots. |
+| Amp | `amp usage` text: the tier's agent usage (dollars) and orb hours, reset at the end of the billing period (a date). Amp Free and individual credits are listed as account facts. |
+| Antigravity | `agy usage --json`: `remaining_fraction` and `reset_time` per bucket (Gemini 5h and weekly, Argon weekly, other models 5h and weekly). A bucket with no reset time hasn't started and is listed as a fact. Read only on Refresh. |
+| OpenRouter | `GET /api/v1/key` with your saved key: the key's dollar limit, the effective budget and free-model daily requests, reset at the end of the UTC day, week (Monday) or month. Limits without a reset are facts. |
+| Z.ai | `GET /api/monitor/usage/quota/limit` with your saved key: token windows (`percentage` used, `nextResetTime` in milliseconds) and web searches. |
+| Ollama | `GET /api/balance` with your saved key: the 5-hour and weekly `remaining_percent`, and the monthly included allowance (`balance_usd` of `allowance_usd`) until `period.until`. |
 
 Explicit recorded capacities take precedence, followed by configured custom-model capacities. For known models without a recorded capacity, AAYRA bundles a capacity-only snapshot of the [Oh My Pi model catalog](https://github.com/can1357/oh-my-pi/blob/main/packages/catalog/src/models.json), retrieved 2026-11-13 and folded so a model every provider agrees on is stored once; ids that contain a slash stay provider-qualified so they can't shadow another model's key. It ships as a 31 KB raw DEFLATE stream (`Resources/AgentContextModels.deflate`, rebuilt with `scripts/make-context-models.py`) and is read once, lazily. Provider and model identities are matched exactly; an unqualified model is used only when all catalog providers agree on its capacity. These fallback readings are estimates: provider overrides or changes after the catalog snapshot can make the real capacity different.
 

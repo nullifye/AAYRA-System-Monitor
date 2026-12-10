@@ -166,6 +166,8 @@ struct SettingsView: View {
 
             alertsSection
 
+            AgentKeysSection()
+
             Section {
                 Toggle("Show public IP address", isOn: $fetchPublicIP)
             } header: {
@@ -340,6 +342,129 @@ struct SettingsView: View {
                 IconBadge(symbol: symbol, color: color, size: 22)
                 Text(title)
             }
+        }
+    }
+}
+
+/// API keys for agents that have no sign-in AAYRA can reuse. A saved key is never shown again: the row
+/// only says whether one is saved.
+///
+/// The key box appears only after Add Key… or Replace…: macOS gives keyboard focus to a window's first
+/// text field, and the form would otherwise keep handing it to the first key box on hover and scroll.
+private struct AgentKeysSection: View {
+    private static let providers: [(kind: AgentUsageStatus.Kind, symbol: String, color: Color, page: URL)] = [
+        (.openRouter, "arrow.triangle.branch", .indigo, URL(string: "https://openrouter.ai/settings/keys")!),
+        (.zai, "z.square.fill", .cyan, URL(string: "https://z.ai/manage-apikey/apikey-list")!),
+        (.ollama, "hare.fill", .gray, URL(string: "https://ollama.com/settings/keys")!),
+    ]
+
+    @State private var drafts: [AgentUsageStatus.Kind: String] = [:]
+    @State private var saved: [AgentUsageStatus.Kind: Bool] = Dictionary(
+        uniqueKeysWithValues: Self.providers.map { ($0.kind, AgentKeyStore.isConfigured($0.kind)) })
+    @State private var errors: [AgentUsageStatus.Kind: String] = [:]
+    /// The provider whose key box is open, if any.
+    @State private var editing: AgentUsageStatus.Kind?
+    @FocusState private var focused: AgentUsageStatus.Kind?
+
+    var body: some View {
+        Section {
+            ForEach(Self.providers, id: \.kind) { provider in
+                row(provider.kind, symbol: provider.symbol, color: provider.color, page: provider.page)
+            }
+        } header: {
+            Text("Agent API Keys")
+        } footer: {
+            Text(
+                "Optional, for Agent Usage. Each key is stored only in your Keychain (“\(AgentKeyStore.service)”), used only to read that account's usage from the provider, and never shown, logged or exported. Use a read-only or limited key where the provider offers one. After an AAYRA update, macOS may ask once to allow access."
+            )
+            .foregroundStyle(.secondary)
+        }
+    }
+
+    private func row(_ kind: AgentUsageStatus.Kind, symbol: String, color: Color, page: URL) -> some View {
+        let draft = Binding(get: { drafts[kind] ?? "" }, set: { drafts[kind] = $0 })
+        let isSaved = saved[kind] ?? false
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                IconBadge(symbol: symbol, color: color, size: 22)
+                Text(kind.rawValue)
+                Text(isSaved ? "Saved" : "Not set").foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                if editing != kind {
+                    if isSaved {
+                        Button("Remove", role: .destructive) { remove(kind) }
+                    }
+                    Button(isSaved ? "Replace…" : "Add Key…") { startEditing(kind) }
+                }
+            }
+            if editing == kind {
+                HStack(spacing: 8) {
+                    SecureField("Paste API key", text: draft)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .focused($focused, equals: kind)
+                        .onSubmit { save(kind) }
+                        .onExitCommand { cancel(kind) }
+                    Button("Cancel") { cancel(kind) }
+                    Button("Save") { save(kind) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(AgentKeyStore.normalized(draft.wrappedValue) == nil)
+                }
+                Link("Get a key ↗", destination: page).font(.callout)
+            }
+            if let error = errors[kind] {
+                Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.callout)
+            }
+        }
+    }
+
+    private func startEditing(_ kind: AgentUsageStatus.Kind) {
+        if let previous = editing { drafts[previous] = nil }
+        errors[kind] = nil
+        editing = kind
+        // The box exists only after this update, so focus it on the next one.
+        DispatchQueue.main.async { focused = kind }
+    }
+
+    private func cancel(_ kind: AgentUsageStatus.Kind) {
+        drafts[kind] = nil
+        errors[kind] = nil
+        editing = nil
+        focused = nil
+    }
+
+    private func save(_ kind: AgentUsageStatus.Kind) {
+        do {
+            try AgentKeyStore.save(drafts[kind] ?? "", for: kind)
+            drafts[kind] = nil
+            errors[kind] = nil
+            saved[kind] = true
+            editing = nil
+            focused = nil
+            changed(kind)
+        } catch .invalid {
+            errors[kind] = "That doesn't look like an API key"
+        } catch {
+            errors[kind] = "Could not save the key to the Keychain"
+        }
+    }
+
+    private func remove(_ kind: AgentUsageStatus.Kind) {
+        do {
+            try AgentKeyStore.remove(for: kind)
+            errors[kind] = nil
+            saved[kind] = false
+            changed(kind)
+        } catch {
+            errors[kind] = "Could not remove the key from the Keychain"
+        }
+    }
+
+    /// Old numbers may belong to another account, so they are dropped before anything is shown again.
+    private func changed(_ kind: AgentUsageStatus.Kind) {
+        Task {
+            await AgentUsageThrottle.shared.forget(kind)
+            NotificationCenter.default.post(name: .aayraAgentKeysChanged, object: kind.slug)
         }
     }
 }

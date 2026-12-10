@@ -4,14 +4,17 @@ import Foundation
 /// the rest only have token counts read from their local files. An agent whose `reportsContextFill`
 /// is true is the exception: it has no token ledger and instead reports how full its threads are.
 ///
-/// Only agents with per-request, timestamped local records are listed, so "today" is a real count.
+/// Only agents with per-request, timestamped local records get a token count, so "today" is a real count.
 /// Tools that keep only running per-session totals (Goose, Factory Droid, Hermes), compressed or
-/// server-side history (Zed, OpenClaw, Amp), or no token data (Crush) are deliberately left out.
+/// server-side history (Zed, OpenClaw), or no token data (Crush) are deliberately left out.
+/// Amp, Antigravity, OpenRouter, Z.ai and Ollama show account usage only; they have no local token ledger.
 enum AgentTool: String, CaseIterable, Identifiable, Sendable {
     case claude, codex, copilot, openCode
     case gemini, qwen, cline, rooCode, kiloCode, kimi, pi, ohMyPi, cherryStudio, zcode
     /// Reports context-window fill from thread snapshots instead of a token ledger.
     case perch
+    /// Account usage only. Appended last so existing users' default selection doesn't change.
+    case amp, antigravity, openRouter, zai, ollama
 
     var id: String { rawValue }
 
@@ -32,6 +35,11 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .cherryStudio: "Cherry Studio"
         case .zcode: "ZCode"
         case .perch: "Perch AI"
+        case .amp: "Amp"
+        case .antigravity: "Antigravity"
+        case .openRouter: "OpenRouter"
+        case .zai: "Z.ai"
+        case .ollama: "Ollama"
         }
     }
 
@@ -42,7 +50,21 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .copilot: .copilot
         case .openCode: .openCode
         case .gemini: .gemini
+        case .amp: .amp
+        case .antigravity: .antigravity
+        case .openRouter: .openRouter
+        case .zai: .zai
+        case .ollama: .ollama
         default: nil
+        }
+    }
+
+    /// False for agents with nothing on this Mac to count tokens from: a context-fill agent, and the
+    /// account-only ones.
+    var keepsLocalTokens: Bool {
+        switch self {
+        case .perch, .amp, .antigravity, .openRouter, .zai, .ollama: false
+        default: true
         }
     }
 
@@ -64,6 +86,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .cherryStudio: "cherrystudio"
         case .zcode: "zcode"
         case .perch: "perch"
+        case .amp, .antigravity, .openRouter, .zai, .ollama: nil
         }
     }
 
@@ -88,6 +111,9 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .cherryStudio: "Cherry Studio agent transcripts (Application Support/CherryStudio)"
         case .zcode: "~/.zcode/cli/db/db.sqlite (SQLite, read-only)"
         case .perch: "~/.perch/threads (context snapshots, read-only)"
+        case .amp: "Account usage from the Amp CLI (amp usage)"
+        case .antigravity: "Account usage from the Antigravity CLI (agy usage), when you press Refresh"
+        case .openRouter, .zai, .ollama: "Account usage with the API key saved in Settings → Agent API Keys"
         }
     }
 
@@ -119,6 +145,10 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .cherryStudio: return [paths.applicationSupport.appendingPathComponent("CherryStudio")]
         case .zcode: return [paths.dot(".zcode").appendingPathComponent("cli/db/db.sqlite")]
         case .perch: return [paths.perchThreads]
+        case .amp: return [paths.dot(".config").appendingPathComponent("amp"), paths.data.appendingPathComponent("amp")]
+        case .antigravity: return [paths.dot(".gemini").appendingPathComponent("antigravity-cli")]
+        // Found when a key is saved; see `detectedOnThisMac`.
+        case .openRouter, .zai, .ollama: return []
         }
     }
 
@@ -142,7 +172,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
     /// Keep this exhaustive so every newly supported agent must declare its percentage meaning.
     var menuBarPercentageMeaning: PercentageMeaning? {
         switch self {
-        case .claude, .codex, .copilot, .openCode, .gemini: .remaining
+        case .claude, .codex, .copilot, .openCode, .gemini, .amp, .antigravity, .openRouter, .zai, .ollama: .remaining
         case .perch, .qwen, .cline, .rooCode, .kiloCode, .kimi, .pi, .ohMyPi, .cherryStudio, .zcode: .used
         }
     }
@@ -176,6 +206,11 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .cherryStudio: "Cherry"
         case .zcode: "ZCode"
         case .perch: "Perch"
+        case .amp: "Amp"
+        case .antigravity: "Agy"
+        case .openRouter: "OpenRouter"
+        case .zai: "Z.ai"
+        case .ollama: "Ollama"
         }
     }
 
@@ -201,9 +236,16 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         return result
     }
 
-    /// Cheap existence checks only: no file is opened or read.
-    static func detectedOnThisMac(_ paths: AgentPaths = .init()) -> Set<AgentTool> {
-        Set(allCases.filter { tool in tool.dataRoots(paths).contains { FileManager.default.fileExists(atPath: $0.path) } })
+    /// Cheap existence checks only: no file is opened or read. An API-key agent counts as found once a key
+    /// is saved, which a preference flag records, so this never touches the Keychain.
+    static func detectedOnThisMac(
+        _ paths: AgentPaths = .init(), hasKey: (AgentUsageStatus.Kind) -> Bool = AgentKeyStore.isConfigured
+    ) -> Set<AgentTool> {
+        Set(
+            allCases.filter { tool in
+                if let kind = tool.account, kind.usesAPIKey { return hasKey(kind) }
+                return tool.dataRoots(paths).contains { FileManager.default.fileExists(atPath: $0.path) }
+            })
     }
 }
 

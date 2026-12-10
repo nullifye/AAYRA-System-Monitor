@@ -57,6 +57,31 @@ struct AgentUsageStatus: Equatable, Identifiable, Sendable {
         case copilot = "GitHub Copilot"
         case openCode = "OpenCode"
         case gemini = "Gemini CLI"
+        // Raw values are persisted as cache keys: never rename them.
+        case amp = "Amp"
+        case antigravity = "Antigravity"
+        case openRouter = "OpenRouter"
+        case zai = "Z.ai"
+        case ollama = "Ollama"
+
+        /// Stable lowercase id, used by `AAYRA --json` and the API-key store.
+        var slug: String {
+            switch self {
+            case .claude: "claude"
+            case .codex: "codex"
+            case .copilot: "copilot"
+            case .openCode: "opencode"
+            case .gemini: "gemini"
+            case .amp: "amp"
+            case .antigravity: "antigravity"
+            case .openRouter: "openrouter"
+            case .zai: "zai"
+            case .ollama: "ollama"
+            }
+        }
+
+        /// Providers read with an API key the user pasted in Settings, rather than an existing sign-in.
+        var usesAPIKey: Bool { self == .openRouter || self == .zai || self == .ollama }
     }
     let kind: Kind
     let allowances: [AgentAllowance]

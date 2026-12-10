@@ -9,6 +9,8 @@ struct AgentAllowance: Equatable, Identifiable, Codable, Sendable {
     var resetsAtIsDateOnly = false
     /// A server-reported allowance (or a percentage derived from its reported counts), never local token spend.
     let remainingPercent: Double?
+    /// Dollars spent so far, as the server reported it, for a dollar budget. Can exceed the limit.
+    var spentDollars: Double?
     var id: String { name }
 
     /// The reset as literally reported: a day for date-only resets, a day and time otherwise.
@@ -18,16 +20,18 @@ struct AgentAllowance: Equatable, Identifiable, Codable, Sendable {
 
     init(
         name: String, remaining: String, resetsAt: Date, resetsAtIsDateOnly: Bool = false,
-        remainingPercent: Double? = nil
+        remainingPercent: Double? = nil, spentDollars: Double? = nil
     ) {
         self.name = name
         self.remaining = remaining
         self.resetsAt = resetsAt
         self.resetsAtIsDateOnly = resetsAtIsDateOnly
         self.remainingPercent = remainingPercent
+        self.spentDollars = spentDollars
     }
 
-    // Cached allowances from a previous build have no `resetsAtIsDateOnly`; treat them as instants.
+    // Cached allowances from a previous build have no `resetsAtIsDateOnly` (treat them as instants) and no
+    // `spentDollars` (their budgets then show only what is left).
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         name = try container.decode(String.self, forKey: .name)
@@ -35,6 +39,7 @@ struct AgentAllowance: Equatable, Identifiable, Codable, Sendable {
         resetsAt = try container.decode(Date.self, forKey: .resetsAt)
         resetsAtIsDateOnly = try container.decodeIfPresent(Bool.self, forKey: .resetsAtIsDateOnly) ?? false
         remainingPercent = try container.decodeIfPresent(Double.self, forKey: .remainingPercent)
+        spentDollars = try container.decodeIfPresent(Double.self, forKey: .spentDollars)
     }
 }
 
@@ -189,7 +194,8 @@ enum AgentUsageProvider {
                     .init(
                         name: name, remaining: String(format: "$%.2f of $%.2f remaining", max(0, limit - spent), limit),
                         resetsAt: reset,
-                        remainingPercent: min(100, max(0, (limit - spent) / limit * 100))))
+                        remainingPercent: min(100, max(0, (limit - spent) / limit * 100)),
+                        spentDollars: max(0, spent)))
             }
         }
         return result

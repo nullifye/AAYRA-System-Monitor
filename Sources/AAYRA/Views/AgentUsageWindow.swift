@@ -484,6 +484,9 @@ private struct AgentProviderCard: View {
     let tokensChecked: Bool
     var context: AgentContextReading? = nil
 
+    @AppStorage(AppSettings.Key.agentShowUsed) private var showUsed = false
+    @AppStorage(AppSettings.Key.agentResetClock) private var resetClock = false
+
     /// The window that limits you first.
     private var tightest: AgentAllowance? {
         status.allowances.filter { $0.remainingPercent != nil }.min { $0.remainingPercent! < $1.remainingPercent! }
@@ -494,7 +497,9 @@ private struct AgentProviderCard: View {
             AgentToolIcon(tool: tool)
         } header: {
             if let percent = tightest?.remainingPercent {
-                MeterHeader(title: tool.name, value: "\(Int(percent.rounded()))%", suffix: "left")
+                MeterHeader(
+                    title: tool.name, value: "\(AllowanceFormat.percent(left: percent, showUsed: showUsed))%",
+                    suffix: showUsed ? "used" : "left")
             } else {
                 Text(tool.name).font(.body.weight(.semibold)).lineLimit(1)
                 Spacer(minLength: 8)
@@ -502,16 +507,39 @@ private struct AgentProviderCard: View {
             }
         } details: {
             // Each window on its own rows, never combined: its bar, then its value and reset time.
+            // Clicking the value or the reset flips that display for every card; the rest of the card
+            // still opens the details.
             ForEach(status.allowances) { window in
                 if let percent = window.remainingPercent {
                     StackedBar(
-                        segments: [.init(value: percent / 100, color: AgentUsageStyle.color(percent, tint: tool.tint))],
+                        segments: [
+                            .init(
+                                value: AllowanceFormat.barFraction(left: percent, showUsed: showUsed),
+                                color: AgentUsageStyle.color(percent, tint: tool.tint))
+                        ],
                         height: 8)
                 }
                 HStack(spacing: 10) {
-                    Stat(label: window.name, value: AgentUsageStyle.left(window) + " left")
+                    Button {
+                        showUsed.toggle()
+                    } label: {
+                        Stat(label: window.name, value: AllowanceFormat.amount(window, showUsed: showUsed))
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(showUsed ? "Click to show how much is left" : "Click to show how much is used")
                     Spacer(minLength: 0)
-                    Text(AgentUsageStyle.reset(window))
+                    Button {
+                        resetClock.toggle()
+                    } label: {
+                        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+                            Text(AllowanceFormat.reset(window, clock: resetClock, now: timeline.date))
+                                .monospacedDigit()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(resetClock ? "Click to show a countdown" : "Click to show the reset time")
                 }
             }
             HStack(spacing: 10) {
@@ -548,29 +576,6 @@ private enum AgentUsageStyle {
         percentLeft <= 10 ? .red : percentLeft <= 25 ? .orange : tint
     }
 
-    static func left(_ allowance: AgentAllowance) -> String {
-        if allowance.remaining.hasPrefix("$") {
-            return String(allowance.remaining.prefix { $0 != " " })
-        }
-        return allowance.remainingPercent.map { "\(Int($0.rounded()))%" } ?? allowance.remaining
-    }
-
-    /// "24m", "5h", "3d": time until a window resets, short enough for two windows side by side.
-    static func untilReset(_ date: Date, now: Date = Date()) -> String {
-        let seconds = max(0, date.timeIntervalSince(now))
-        if seconds < 3_600 { return "\(max(1, Int((seconds / 60).rounded(.up))))m" }
-        if seconds < 86_400 { return "\(Int((seconds / 3_600).rounded()))h" }
-        return "\(Int((seconds / 86_400).rounded()))d"
-    }
-
-    /// "Resets in 3d", or the day itself when the provider reported a date rather than an instant: a
-    /// countdown would invent hours the server never gave.
-    static func reset(_ allowance: AgentAllowance, now: Date = Date()) -> String {
-        allowance.resetsAtIsDateOnly
-            ? "Resets \(allowance.resetsAt.formatted(.dateTime.month(.abbreviated).day()))"
-            : "Resets in \(untilReset(allowance.resetsAt, now: now))"
-    }
-
     /// The full count, e.g. "227,312,345".
     static func tokens(_ usage: AgentTokenUsage?, checked: Bool) -> String {
         guard let usage else { return checked ? "—" : "…" }
@@ -596,6 +601,8 @@ private struct AgentChooser: View {
     }
 
     @AppStorage(AppSettings.Key.agentShowProjects) private var showProjects = false
+    @AppStorage(AppSettings.Key.agentShowUsed) private var showUsed = false
+    @AppStorage(AppSettings.Key.agentResetClock) private var resetClock = false
 
     private var list: some View {
         // The title sits inside the card: only glass cards may live in the glass container.
@@ -700,28 +707,38 @@ private struct AgentChooser: View {
             Text("Options")
                 .font(.body.weight(.semibold))
                 .padding(.horizontal, 12).padding(.top, 6).padding(.bottom, 4)
-            HStack(alignment: .center, spacing: 10) {
-                Toggle("Show usage by project", isOn: $showProjects)
-                    .toggleStyle(.checkbox)
-                    .labelsHidden()
-                    .controlSize(.large)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("Show usage by project").font(.body)
-                    Text(
-                        "Lists working-folder names in each agent's details. Off by default so they don't appear in screenshots."
-                    )
-                    .font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { showProjects.toggle() }
-            .padding(.horizontal, 12).padding(.vertical, 6)
+            option(
+                "Show usage by project", isOn: $showProjects,
+                detail: "Lists working-folder names in each agent's details. Off by default so they don't appear in screenshots.")
+            option(
+                "Show allowance used", isOn: $showUsed,
+                detail: "Shows how much of each limit is used instead of how much is left. Menu bar percentages don't change.")
+            option(
+                "Show reset times as clock times", isOn: $resetClock,
+                detail: "Shows “Resets Wed 4:00 PM” instead of a countdown. Click either on a card to switch.")
         }
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardBackground(floating: true)
+    }
+
+    private func option(_ title: String, isOn: Binding<Bool>, detail: String) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Toggle(title, isOn: isOn)
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .controlSize(.large)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.body)
+                Text(detail)
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { isOn.wrappedValue.toggle() }
+        .padding(.horizontal, 12).padding(.vertical, 6)
     }
 }
 
@@ -753,6 +770,8 @@ private struct AgentLocalCard: View {
     let tools: [AgentTool]
     let monitor: AgentUsageMonitor
 
+    @AppStorage(AppSettings.Key.agentShowUsed) private var showUsed = false
+
     var body: some View {
         let total = tools.compactMap { monitor.localTokens[$0]?.total }.reduce(0, +)
         Card(symbol: "square.stack.3d.up.fill", tint: .gray) {
@@ -781,9 +800,13 @@ private struct AgentLocalCard: View {
                     if let percent {
                         let isCritical = usesContext ? percent >= 90 : percent <= 10
                         let isWarning = usesContext ? percent >= 70 : percent <= 30
-                        Text("\(Int(percent.rounded()))% \(usesContext ? "context" : "left")")
-                            .monospacedDigit()
-                            .foregroundStyle(isCritical ? Color.red : isWarning ? Color.orange : Color.secondary)
+                        Text(
+                            usesContext
+                                ? "\(Int(percent.rounded()))% context"
+                                : "\(AllowanceFormat.percent(left: percent, showUsed: showUsed))% \(showUsed ? "used" : "left")"
+                        )
+                        .monospacedDigit()
+                        .foregroundStyle(isCritical ? Color.red : isWarning ? Color.orange : Color.secondary)
                     } else {
                         Text("—").foregroundStyle(.secondary)
                     }
@@ -1211,10 +1234,12 @@ private struct AccountDetail: View {
     let status: AgentUsageStatus
     var title = "Account"
 
+    @AppStorage(AppSettings.Key.agentShowUsed) private var showUsed = false
+
     var body: some View {
         DetailSection(title) {
             ForEach(status.allowances) { window in
-                DetailRow(window.name, "\(AgentUsageStyle.left(window)) left")
+                DetailRow(window.name, AllowanceFormat.amount(window, showUsed: showUsed))
                 DetailRow("Resets", window.resetDescription)
             }
             // Plan, credits and request counts: account details that aren't resetting allowances.

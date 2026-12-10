@@ -40,7 +40,7 @@ Enable **Settings → Menu Bar → Show Agent Usage**, then click the new sparkl
 
 ### What it shows
 
-- **Account allowance:** remaining limits and reset times when the provider reports them, using your existing agent sign-in. Account details can include plans, credits and premium request counts; no separate AAYRA login is needed.
+- **Account allowance:** remaining limits and reset times when the provider reports them, using your existing agent sign-in. Account details can include plans, credits and premium request counts; no separate AAYRA login is needed. Click an amount on a card to switch every card between **left** and **used**, or a reset to switch between a countdown (`Resets in 4h 12m`) and a clock time (`Resets Wed 4:00 PM`). Both are also in **Show Agents → Options**; menu-bar percentages keep their meaning.
 - **Today's tokens:** usage recorded on this Mac, grouped by model and by fresh input, cache read/write, output and reasoning. These are not your account balance or bill, and can miss other devices or pruned logs.
 - **By project:** turn on **Show Agents → Options → Show usage by project** for Claude Code, Codex, Copilot, OpenCode and Kilo CLI. Records without a saved working folder remain unattributed. Folder names are hidden by default.
 - **Context usage:** how full a session's model window is, where saved metadata supports it. Last-response estimates are labelled; unknown capacity shows **—**, not a guessed percentage. Perch AI reports context fill only, not daily tokens or quota.
@@ -151,6 +151,7 @@ Both are template icons that follow light, dark and tinted menu bars.
 | Enable Agent Usage | Settings → Menu Bar → Show Agent Usage, then click the sparkle icon |
 | Choose or pin agents | Agent Usage → gear → Show Agents; tick agents, drag to reorder, tap an eye to pin percentages |
 | Show tokens by project | Show Agents → Options → Show usage by project |
+| Show allowance used, or reset clock times | Click an amount or a reset on an agent card, or Show Agents → Options |
 | Export diagnostics | Share button in the panel footer; choose any sensitive details explicitly in the save dialog |
 | Settings | Gear button in the footer, ⌘, or right-click the monitor icon |
 | Close | Click outside, press Esc, or click the monitor icon |

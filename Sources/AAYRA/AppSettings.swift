@@ -15,6 +15,11 @@ enum AppSettings {
         static let agentMenuBarTools = "agentUsageMenuBarTools"
         /// Off by default: folder names are personal and would show up in screenshots.
         static let agentShowProjects = "agentUsageShowProjects"
+        /// Agent panel only: show how much of each allowance is used instead of left. The menu bar keeps
+        /// its documented meaning (allowance left, context used).
+        static let agentShowUsed = "agentUsageShowUsed"
+        /// Agent panel only: show reset times as a clock time ("Resets Wed 4:00 PM") instead of a countdown.
+        static let agentResetClock = "agentUsageResetClock"
         static let shortcut = "panelShortcut"
         static let checkForUpdates = "checkForUpdates"
         static let lastUpdateCheck = "lastUpdateCheck"

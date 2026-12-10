@@ -17,7 +17,8 @@ private final class RejectUsageRedirects: NSObject, URLSessionTaskDelegate {
 /// - While throttled or failing, the last good allowance is shown, marked with when it was checked.
 /// Only allowance percentages, reset times and pacing dates are persisted; never credentials.
 actor AgentUsageThrottle {
-    static let shared = AgentUsageThrottle(persistenceKey: "agentUsageAccountCache")
+    static let cacheKey = "agentUsageAccountCache"
+    static let shared = AgentUsageThrottle(persistenceKey: cacheKey)
 
     enum Admission: Equatable {
         case request
@@ -58,6 +59,19 @@ actor AgentUsageThrottle {
             let checked = saved.lastGoodAt[kind.rawValue]
             lastGood[kind] = .init(
                 kind: kind, allowances: allowances, detail: "", checkedAt: checked,
+                facts: saved.lastGoodFacts?[kind.rawValue] ?? [])
+        }
+    }
+
+    /// The last good allowance per provider, decoded from saved preferences without contacting anyone or
+    /// changing the pacing state. Used by `AAYRA --json`. Windows that have since reset are dropped.
+    static func savedStatuses(from data: Data?, now: Date = Date()) -> [AgentUsageStatus] {
+        guard let data, let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return [] }
+        return AgentUsageStatus.Kind.allCases.compactMap { kind in
+            let current = (saved.lastGood[kind.rawValue] ?? []).filter { $0.resetsAt > now }
+            guard !current.isEmpty else { return nil }
+            return .init(
+                kind: kind, allowances: current, detail: "", checkedAt: saved.lastGoodAt[kind.rawValue],
                 facts: saved.lastGoodFacts?[kind.rawValue] ?? [])
         }
     }

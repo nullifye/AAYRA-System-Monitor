@@ -4,8 +4,12 @@ import AppKit
 @MainActor
 enum AAYRAMain {
     static func main() {
+        let args = CommandLine.arguments
+        // `AAYRA --json [system] [agents]`: print a snapshot for scripts and exit, without starting the app.
+        if let flag = args.firstIndex(of: "--json") {
+            exit(JSONSnapshot.run(Array(args[(flag + 1)...])))
+        }
         #if DEBUG  // developer tools, left out of release builds to keep the app small
-            let args = CommandLine.arguments
             if args.contains("--dump") { dumpStats(); return }
         #endif
         let app = NSApplication.shared

@@ -74,6 +74,25 @@ Open the panel's **gear → Show Agents** to tick agents and drag rows into your
 
 Tap an **eye** to pin up to three percentages to the menu bar, in list order. Account agents show remaining allowance; context agents show context used. Hide all percentages to restore the sparkle icon. See [percentage sources and limitations](docs/agent-percentages.md) and [privacy notes](#privacy-and-notes).
 
+## Command line
+
+`AAYRA --json` prints one reading as JSON and exits, for scripts, shell prompts and other agents. It doesn't open the app, show the panel or contact anything.
+
+```bash
+AAYRA=/Applications/AAYRA.app/Contents/MacOS/AAYRA
+"$AAYRA" --json                 # system and agents
+"$AAYRA" --json agents          # instant: agent allowances only
+"$AAYRA" --json system | jq '.system.cpu.usagePercent'
+```
+
+To type `aayra` anywhere, link it once: `sudo ln -s /Applications/AAYRA.app/Contents/MacOS/AAYRA /usr/local/bin/aayra`.
+
+- **`system`** samples CPU, GPU, memory, storage, battery and network over about one second.
+- **`agents`** prints the allowances the app last checked, as saved in its preferences. Nothing is fetched and no credential is read, so values are only as fresh as the app's last check: open the Agent Usage panel, or pin an agent to the menu bar, to keep them current. Each agent has `checkedAt`, `ageSeconds`, and `stale` (older than 10 minutes). Windows that have reset are left out.
+- The output names its format (`"schema": "aayra.snapshot.v1"`). Keys are stable (`claude`, `codex`, `copilot`, `opencode`, `gemini`); a value with no current reading is left out, never shown as 0. Percentages have one decimal, and `usedPercent` is always `100 − remainingPercent`.
+- Like the diagnostic export, it leaves out IP and MAC addresses, the Wi-Fi name, serial numbers, volume names, process names and project folders. Local daily token counts aren't included, since counting them means scanning the agents' logs.
+- Exit codes: **0** printed, **2** invalid arguments, **4** only `agents` was asked for and nothing is saved yet (the empty envelope still prints).
+
 ## Install
 
 ### With Homebrew
@@ -153,6 +172,7 @@ Both are template icons that follow light, dark and tinted menu bars.
 | Show tokens by project | Show Agents → Options → Show usage by project |
 | Show allowance used, or reset clock times | Click an amount or a reset on an agent card, or Show Agents → Options |
 | Export diagnostics | Share button in the panel footer; choose any sensitive details explicitly in the save dialog |
+| Readings as JSON for scripts | `AAYRA.app/Contents/MacOS/AAYRA --json [system] [agents]`; see [Command line](#command-line) |
 | Settings | Gear button in the footer, ⌘, or right-click the monitor icon |
 | Close | Click outside, press Esc, or click the monitor icon |
 | Quit | Power button in the footer, ⌘Q, or right-click the monitor icon |

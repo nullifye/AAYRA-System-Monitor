@@ -6,11 +6,14 @@ import Foundation
 ///
 /// Only agents with per-request, timestamped local records get a token count, so "today" is a real count.
 /// Tools that keep only running per-session totals (Goose, Factory Droid, Hermes), compressed or
-/// server-side history (Zed, OpenClaw), or no token data (Crush) are deliberately left out.
+/// server-side history (Zed, OpenClaw), or no token data (Crush) are deliberately left out. DeepSeek Harness's
+/// zstd-compressed session logs are decoded in memory by `Zstd`.
 /// Amp, Antigravity, OpenRouter, Z.ai and Ollama show account usage only; they have no local token ledger.
 enum AgentTool: String, CaseIterable, Identifiable, Sendable {
     case claude, codex, copilot, openCode
     case gemini, qwen, cline, rooCode, kiloCode, kimi, pi, ohMyPi, cherryStudio, zcode
+    /// DeepSeek Harness: the DeepSeek desktop app and its `dsh` CLI. Local tokens and context fill.
+    case deepSeek
     /// Reports context-window fill from thread snapshots instead of a token ledger.
     case perch
     /// Account usage only. Appended last so existing users' default selection doesn't change.
@@ -40,6 +43,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .openRouter: "OpenRouter"
         case .zai: "Z.ai"
         case .ollama: "Ollama"
+        case .deepSeek: "DeepSeek Harness"
         }
     }
 
@@ -86,12 +90,13 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .cherryStudio: "cherrystudio"
         case .zcode: "zcode"
         case .perch: "perch"
+        case .deepSeek: "deepseek"
         case .amp, .antigravity, .openRouter, .zai, .ollama: nil
         }
     }
 
     /// Whether the agent's local records say which folder it worked in.
-    var recordsProjects: Bool { [.claude, .codex, .copilot, .openCode, .kiloCode].contains(self) }
+    var recordsProjects: Bool { [.claude, .codex, .copilot, .openCode, .kiloCode, .deepSeek].contains(self) }
 
     /// Where the local token counts come from, shown as a tooltip.
     var dataHint: String {
@@ -114,6 +119,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .amp: "Account usage from the Amp CLI (amp usage)"
         case .antigravity: "Account usage from the Antigravity CLI (agy usage), when you press Refresh"
         case .openRouter, .zai, .ollama: "Account usage with the API key saved in Settings → Agent API Keys"
+        case .deepSeek: "~/.dsh/sessions (zstd-compressed JSONL), written by the DeepSeek desktop app and dsh"
         }
     }
 
@@ -149,6 +155,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .antigravity: return [paths.dot(".gemini").appendingPathComponent("antigravity-cli")]
         // Found when a key is saved; see `detectedOnThisMac`.
         case .openRouter, .zai, .ollama: return []
+        case .deepSeek: return [paths.dsh.appendingPathComponent("sessions", isDirectory: true)]
         }
     }
 
@@ -173,7 +180,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
     var menuBarPercentageMeaning: PercentageMeaning? {
         switch self {
         case .claude, .codex, .copilot, .openCode, .gemini, .amp, .antigravity, .openRouter, .zai, .ollama: .remaining
-        case .perch, .qwen, .cline, .rooCode, .kiloCode, .kimi, .pi, .ohMyPi, .cherryStudio, .zcode: .used
+        case .perch, .qwen, .cline, .rooCode, .kiloCode, .kimi, .pi, .ohMyPi, .cherryStudio, .zcode, .deepSeek: .used
         }
     }
 
@@ -211,6 +218,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
         case .openRouter: "OpenRouter"
         case .zai: "Z.ai"
         case .ollama: "Ollama"
+        case .deepSeek: "DeepSeek"
         }
     }
 
@@ -283,6 +291,8 @@ struct AgentPaths: Sendable {
     var claude: URL { override("CLAUDE_CONFIG_DIR") ?? dot(".claude") }
     var codex: URL { override("CODEX_HOME") ?? dot(".codex") }
     var kimiCode: URL { override("KIMI_CODE_HOME") ?? dot(".kimi-code") }
+    /// DeepSeek Harness's home, which its own `DSH_HOME` moves.
+    var dsh: URL { override("DSH_HOME") ?? dot(".dsh") }
     /// Cline's own precedence: each override wins outright.
     var clineSessions: URL {
         override("CLINE_SESSION_DATA_DIR")

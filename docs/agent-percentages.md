@@ -25,6 +25,7 @@ The tooltip identifies the meaning. Context readings derived from a response are
 | Pi / Oh My Pi | Latest valid assistant usage on the saved active session branch, including cache tokens. Compaction clears pre-compaction readings until a new response is recorded. |
 | Cherry Studio | Saved agent transcripts and structured context snapshots when present in those recordings. |
 | ZCode | Read-only assistant message metadata, or latest non-compaction model usage in its SQLite session database. |
+| DeepSeek Harness | Latest `assistant/message` usage (fresh input, cache reads and writes, output) against the latest `request/context` `contextWindow`, from the newest session log changed in the last day. Logs are zstd-compressed JSONL, decoded in memory. A `compaction/end` event clears the reading until the next reply. |
 | Perch AI | Existing thread context snapshots. |
 | Amp | `amp usage` text: the tier's agent usage (dollars) and orb hours, reset at the end of the billing period (a date). Amp Free and individual credits are listed as account facts. |
 | Antigravity | `agy usage --json`: `remaining_fraction` and `reset_time` per bucket (Gemini 5h and weekly, Argon weekly, other models 5h and weekly). A bucket with no reset time hasn't started and is listed as a fact. Read only on Refresh. |

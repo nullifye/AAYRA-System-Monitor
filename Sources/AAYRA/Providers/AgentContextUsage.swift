@@ -38,6 +38,8 @@ enum AgentContextUsage {
                     ? paths.data.appendingPathComponent("kilo/kilo.db")
                     : paths.dot(".zcode").appendingPathComponent("cli/db/db.sqlite")
                 reading = databaseReading(database, tool: tool, limits: configured, now: now)
+            } else if tool == .deepSeek {
+                reading = deepSeekReading(paths: paths, now: now)
             }
             if let file = newestFile(tool, paths: paths, now: now),
                 let data = boundedData(file),
@@ -255,6 +257,17 @@ enum AgentContextUsage {
             }
         }
         return newest?.0
+    }
+
+    /// The newest DeepSeek Harness session changed in the last day; its logs are compressed, so they are
+    /// decoded here rather than read by `newestFile`.
+    private static func deepSeekReading(paths: AgentPaths, now: Date) -> AgentContextReading? {
+        let root = paths.dsh.appendingPathComponent("sessions")
+        guard let file = DeepSeekHarness.recentLogs(in: root, since: now.addingTimeInterval(-maximumAge))?.first,
+            let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
+            let log = DeepSeekHarness.log(file)
+        else { return nil }
+        return DeepSeekHarness.context(log, observedAt: modified)
     }
 
     private static func configuredLimits(_ tool: AgentTool, paths: AgentPaths) -> [String: Int64] {

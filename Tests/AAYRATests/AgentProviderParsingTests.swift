@@ -269,9 +269,11 @@ struct AgentProviderParsingTests {
         #expect(AgentUsageStatus.Kind.allCases.filter(\.usesAPIKey) == [.openRouter, .zai, .ollama])
     }
 
-    @Test func newAgentsAreAccountOnlyAndKeepExistingDefaults() {
+    @Test func newAgentsAreAccountOnlyAndKeepExistingDefaults() throws {
         let added: [AgentTool] = [.amp, .antigravity, .openRouter, .zai, .ollama]
         #expect(Array(AgentTool.allCases.suffix(5)) == added)
+        let zcode = try #require(AgentTool.allCases.firstIndex(of: .zcode))
+        #expect(AgentTool.allCases[zcode + 1] == .deepSeek)
         for tool in added {
             #expect(tool.account != nil)
             #expect(!tool.keepsLocalTokens)

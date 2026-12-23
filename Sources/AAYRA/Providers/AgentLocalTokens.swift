@@ -169,6 +169,16 @@ enum AgentLocalTokens {
         case .amp, .antigravity, .openRouter, .zai, .ollama:
             // Account usage only: nothing on this Mac records their tokens.
             return nil
+        case .deepSeek:
+            guard let files = DeepSeekHarness.recentLogs(in: paths.dsh.appendingPathComponent("sessions"), since: day.start)
+            else { return nil }
+            var usage = AgentTokenUsage()
+            var seen = Set<String>()
+            for file in files {
+                guard let log = DeepSeekHarness.log(file) else { return nil }
+                usage = usage + DeepSeekHarness.tokens(log, day: day, seen: &seen)
+            }
+            return usage
         }
     }
 

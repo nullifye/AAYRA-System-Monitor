@@ -1521,6 +1521,7 @@ extension AgentTool {
         case .openRouter: "arrow.triangle.branch"
         case .zai: "z.square.fill"
         case .ollama: "hare.fill"
+        case .deepSeek: "fish.fill"
         }
     }
 
@@ -1545,6 +1546,7 @@ extension AgentTool {
         case .openRouter: .indigo
         case .zai: .cyan
         case .ollama: .gray
+        case .deepSeek: .blue
         }
     }
 }

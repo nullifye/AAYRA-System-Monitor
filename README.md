@@ -256,13 +256,13 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs for
 - **To release:** set the version in `Resources/Info.plist`, commit, then push a matching tag.
 
   ```bash
-  git tag -a v1.12 -m "AAYRA 1.12" && git push origin v1.12
+  git tag -a v1.13 -m "AAYRA 1.13" && git push origin v1.13
   ```
 - **Homebrew:** once CI has published the release, point the cask at it, then commit and push:
 
   ```bash
   scripts/update-cask.sh            # reads the version from Info.plist, downloads the zip, writes its SHA-256
-  git commit -m "Homebrew cask: AAYRA 1.12" Casks/aayra.rb && git push
+  git commit -m "Homebrew cask: AAYRA 1.13" Casks/aayra.rb && git push
   ```
 
 ## Privacy and notes
@@ -281,7 +281,8 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs for
 
 ## Versions
 
-- **1.12.** Claude counts Claude Desktop Cowork sessions as well as Claude Code. New DeepSeek Harness card (the DeepSeek desktop app and its `dsh` CLI): today's tokens by model and project, and context fill, read from its compressed session logs. Five more providers in Agent Usage: Amp and Antigravity through their own CLIs (Antigravity only when you press Refresh), and OpenRouter, Z.ai and Ollama with an optional API key saved in Settings → Agent API Keys and kept in AAYRA's own Keychain item. Click an amount to switch every card between left and used, or a reset to switch between a countdown and a clock time. `AAYRA --json` prints system and agent readings for scripts. Checks that fail for lack of a connection are retried shortly and when the network returns, and out-of-date numbers get a small clock mark. Codex windows are named by their real length, so a Free plan's 30-day window is no longer called "5-hour". SSD health no longer warns when available spare sits exactly at the drive's threshold.
+- **1.13.** Desktop apps: Claude counts Claude Desktop Cowork sessions as well as Claude Code, and when only Claude Desktop is installed it says that limits need a one-time `claude` sign-in. New DeepSeek Harness card (the DeepSeek desktop app and its `dsh` CLI, with its logo): today's tokens by model and project, and context fill, read from its zstd-compressed session logs with AAYRA's own decoder. OpenCode Desktop's bundled CLI is used for OpenCode account limits when no separate `opencode` is installed. ChatGPT Desktop's Codex and OpenCode Desktop sessions were already counted, as they write to the same files as their CLIs; the README now says so.
+- **1.12.** Five more providers in Agent Usage: Amp and Antigravity through their own CLIs (Antigravity only when you press Refresh), and OpenRouter, Z.ai and Ollama with an optional API key saved in Settings → Agent API Keys and kept in AAYRA's own Keychain item. Click an amount to switch every card between left and used, or a reset to switch between a countdown and a clock time. `AAYRA --json` prints system and agent readings for scripts. Checks that fail for lack of a connection are retried shortly and when the network returns, and out-of-date numbers get a small clock mark. Codex windows are named by their real length, so a Free plan's 30-day window is no longer called "5-hour". SSD health no longer warns when available spare sits exactly at the drive's threshold.
 - **1.11.** More complete IDE usage tracking: VS Code Copilot agent-host logs and named profiles, resolved Copilot model names, and large Claude transcripts. Kilo Code now reads usage across database layouts, includes cache and project breakdowns, and skips aborted or pending responses for context estimates. OpenCode adds session-context estimates, last-response details and cache reuse, kept separate from account quota. Expanded Agent Usage and CPU gauge documentation with light/dark previews. Removed screenshot-generation helpers from the source.
 - **1.10.** A CPU gauge joins the turbine as a menu-bar icon style: a half-circle meter whose needle points left at 0 %, up at 50 % and right at 100 %, chosen in Settings → Menu Bar → Animation style. Turning animation off parks the gauge needle at 25 %. Settings for icon animation and CPU percentage visibility are decoupled.
 - **1.9.** Agent percentages in the menu bar: pick up to three agents with the eye control in Show Agents, and their remaining allowance or context use replaces the sparkle. Context-fill readings for local agents, resolved against a bundled model-capacity table that now ships compressed at 31 KB instead of 227 KB. Cards show the first five agents individually and the rest under Other Agents, in the order you drag them. Real 64×64 logos for all 15 agents. Reset times now handle millisecond timestamps and date-only Copilot dates correctly, and every provider applies the same 35-day sanity bound. The CPU detail view splits each core into user and system time.

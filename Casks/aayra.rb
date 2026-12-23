@@ -1,7 +1,7 @@
 cask "aayra" do
   # `version` and `sha256` are filled in by scripts/update-cask.sh after each GitHub release.
-  version "1.12"
-  sha256 "8d266d6ecf6d9cb45798550f91247502ee33de85bb18a2700944aea5bf84dfff"
+  version "1.13"
+  sha256 "6de17398b344a3e3325be403cad1c833ebd651ea7691eff9592f67a89a5a3083"
 
   url "https://github.com/nullifye/AAYRA-System-Monitor/releases/download/v#{version}/AAYRA-#{version}.zip"
   name "AAYRA"

@@ -97,7 +97,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
     var dataHint: String {
         switch self {
         case .claude: "~/.claude/projects (JSONL) and Claude Desktop Cowork sessions (audit.jsonl)"
-        case .codex: "~/.codex/sessions (JSONL)"
+        case .codex: "~/.codex/sessions (JSONL), shared by the Codex CLI, IDE extension and ChatGPT Desktop"
         case .copilot: "VS Code Copilot Chat and agent sessions (chatSessions, agentHostUsage)"
         case .openCode: "~/.local/share/opencode/opencode.db (SQLite, read-only)"
         case .gemini: "~/.gemini/tmp/*/chats"

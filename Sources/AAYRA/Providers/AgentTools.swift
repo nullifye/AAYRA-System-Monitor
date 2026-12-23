@@ -96,7 +96,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
     /// Where the local token counts come from, shown as a tooltip.
     var dataHint: String {
         switch self {
-        case .claude: "~/.claude/projects (JSONL)"
+        case .claude: "~/.claude/projects (JSONL) and Claude Desktop Cowork sessions (audit.jsonl)"
         case .codex: "~/.codex/sessions (JSONL)"
         case .copilot: "VS Code Copilot Chat and agent sessions (chatSessions, agentHostUsage)"
         case .openCode: "~/.local/share/opencode/opencode.db (SQLite, read-only)"
@@ -123,7 +123,7 @@ enum AgentTool: String, CaseIterable, Identifiable, Sendable {
             paths.editorUsers.map { $0.appendingPathComponent("globalStorage/\(id)", isDirectory: true) }
         }
         switch self {
-        case .claude: return [paths.claude]
+        case .claude: return [paths.claude] + paths.claudeDesktopSessions
         case .codex: return [paths.codex.appendingPathComponent("sessions")]
         case .copilot:
             return paths.vscodeUsers.flatMap {
@@ -296,6 +296,12 @@ struct AgentPaths: Sendable {
         override("PERCH_CLI_STATE_DIR") ?? dot(".perch").appendingPathComponent("threads", isDirectory: true)
     }
     var applicationSupport: URL { home.appendingPathComponent("Library/Application Support", isDirectory: true) }
+    /// Claude Desktop's Cowork session folders, for a claude.ai sign-in and for third-party (`Claude-3p`) setups.
+    var claudeDesktopSessions: [URL] {
+        ["Claude", "Claude-3p"].map {
+            applicationSupport.appendingPathComponent("\($0)/local-agent-mode-sessions", isDirectory: true)
+        }
+    }
 
     private func editorUser(_ app: String) -> URL {
         applicationSupport.appendingPathComponent(app, isDirectory: true).appendingPathComponent("User", isDirectory: true)

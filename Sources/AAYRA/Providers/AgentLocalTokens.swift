@@ -99,9 +99,11 @@ enum AgentLocalTokens {
     private static func tokens(_ tool: AgentTool, day: DateInterval, paths: AgentPaths) -> AgentTokenUsage? {
         switch tool {
         case .claude:
-            return claudeFormat(
-                roots: [paths.claude.appendingPathComponent("projects"), paths.claude.appendingPathComponent("transcripts")],
-                day: day)
+            return combine(
+                claudeFormat(
+                    roots: [paths.claude.appendingPathComponent("projects"), paths.claude.appendingPathComponent("transcripts")],
+                    day: day),
+                coworkTokens(roots: paths.claudeDesktopSessions, day: day))
         case .codex:
             let roots = [paths.codex.appendingPathComponent("sessions"), paths.codex.appendingPathComponent("archived_sessions")]
             return sum(recentFiles(in: roots, since: day.start)) { codexTokens($0, day: day) }
@@ -337,6 +339,54 @@ enum AgentLocalTokens {
         return usage(largest)
     }
 
+    /// Claude Desktop's Cowork sessions: `<root>/<account>/<org>/local_<id>/` holds `audit.jsonl` and, in a
+    /// hidden `.claude/projects` folder, the session's own transcript. Uploads, outputs and plugin folders are
+    /// never opened. Nil when there's no Cowork usage today, or a file that changed today can't be read.
+    static func coworkTokens(roots: [URL], day: DateInterval) -> AgentTokenUsage? {
+        var budget = Budget(maximumBytes: nil)
+        for session in coworkSessions(in: roots) {
+            guard budget.add(session.appendingPathComponent("audit.jsonl"), since: day.start) else { return nil }
+            let projects = session.appendingPathComponent(".claude/projects", isDirectory: true)
+            guard
+                let transcripts = FileManager.default.enumerator(
+                    at: projects, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey, .isRegularFileKey])
+            else { continue }
+            for case let file as URL in transcripts where file.pathExtension == "jsonl" {
+                guard budget.add(file, since: day.start) else { return nil }
+            }
+        }
+        var largest: [String: Snapshot] = [:]
+        for file in budget.files {
+            guard let data = dayTail(file, since: day.start) else { return nil }
+            claudeTokens(data, day: day, into: &largest, cowork: true)
+        }
+        return largest.isEmpty ? nil : usage(largest)
+    }
+
+    /// `local_*` session folders up to four levels below each root, without entering a session's contents.
+    static func coworkSessions(in roots: [URL]) -> [URL] {
+        let skipped: Set<String> = ["skills-plugin", "rpm", "uploads", "outputs", "node_modules", ".git"]
+        var found: [URL] = []
+        var level = roots
+        for _ in 0..<4 where !level.isEmpty {
+            var next: [URL] = []
+            for folder in level {
+                let children =
+                    (try? FileManager.default.contentsOfDirectory(
+                        at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey])) ?? []
+                for child in children {
+                    let values = try? child.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                    guard values?.isDirectory == true, values?.isSymbolicLink != true,
+                        !skipped.contains(child.lastPathComponent)
+                    else { continue }
+                    if child.lastPathComponent.hasPrefix("local_") { found.append(child) } else { next.append(child) }
+                }
+            }
+            level = next
+        }
+        return found
+    }
+
     /// The end of an append-only file back to the last record written before `start`, growing the window
     /// (4 MB, then ×4) until that boundary or the start of the file is reached. Lines are returned whole.
     private static func dayTail(_ file: URL, since start: Date) -> Data? {
@@ -379,24 +429,36 @@ enum AgentLocalTokens {
 
     /// One API call can appear on several lines (one per content block, or as stream snapshots), so each
     /// request keeps its largest snapshot instead of being summed.
-    static func claudeTokens(_ data: Data, day: DateInterval, into largest: inout [String: Snapshot]) {
+    ///
+    /// `cowork` reads Claude Desktop's Cowork logs, where each response is written twice: to `audit.jsonl`
+    /// (snake_case `request_id`, an early streaming `output_tokens`, and in older files only `_audit_timestamp`)
+    /// and to the session's own transcript (final counts). Both copies share the message id, so Cowork rows are
+    /// keyed by it and the larger, final copy wins. Sandbox working folders aren't projects, so none is kept.
+    static func claudeTokens(
+        _ data: Data, day: DateInterval, into largest: inout [String: Snapshot], cowork: Bool = false
+    ) {
         for line in data.split(separator: 10) {
             guard line.range(of: claudeUsageMarker) != nil else { continue }
             guard let root = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
                 root["type"] as? String == "assistant",
-                let date = date(root["timestamp"] as? String), day.contains(date),
+                let date = date(root["timestamp"] as? String ?? (cowork ? root["_audit_timestamp"] : nil)),
+                day.contains(date),
                 let message = root["message"] as? [String: Any],
                 message["model"] as? String != "<synthetic>",
-                let key = (root["requestId"] as? String) ?? (message["requestId"] as? String) ?? (message["id"] as? String),
-                !key.isEmpty, key.count < 256,
+                let id =
+                    cowork
+                    ? (message["id"] as? String) ?? (root["requestId"] as? String) ?? (root["request_id"] as? String)
+                    : (root["requestId"] as? String) ?? (message["requestId"] as? String) ?? (message["id"] as? String),
+                !id.isEmpty, id.count < 256,
                 let usage = message["usage"] as? [String: Any],
                 count(usage["input_tokens"]) != nil, count(usage["output_tokens"]) != nil
             else { continue }
             let tally = TokenTally(
                 input: field(usage, "input_tokens"), output: field(usage, "output_tokens"),
                 cacheRead: field(usage, "cache_read_input_tokens"), cacheWrite: field(usage, "cache_creation_input_tokens"))
+            let key = cowork ? "cowork:" + id : id
             if tally.total > (largest[key]?.tally.total ?? -1) {
-                largest[key] = (message["model"] as? String, root["cwd"] as? String, tally)
+                largest[key] = (message["model"] as? String, cowork ? nil : root["cwd"] as? String, tally)
             }
         }
     }

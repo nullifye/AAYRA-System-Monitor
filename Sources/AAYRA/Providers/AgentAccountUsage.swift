@@ -304,7 +304,15 @@ enum AgentAccountUsage {
             return .unavailable(.claude, "Could not read Claude Code sign-in; check Keychain access")
         }
         guard let credential else {
-            return .unavailable(.claude, "No usable Claude Code sign-in; sign in with Claude Code")
+            // Claude Desktop keeps its sign-in encrypted inside the app, which AAYRA never reads.
+            let desktopOnly = AgentPaths().claudeDesktopSessions.contains {
+                FileManager.default.fileExists(atPath: $0.path)
+            }
+            return .unavailable(
+                .claude,
+                desktopOnly
+                    ? "Limits need a Claude Code sign-in; Claude Desktop's can't be read. Run `claude` once to sign in."
+                    : "No usable Claude Code sign-in; sign in with Claude Code")
         }
         var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
         request.setValue("Bearer \(credential.accessToken)", forHTTPHeaderField: "Authorization")

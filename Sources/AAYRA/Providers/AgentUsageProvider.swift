@@ -170,8 +170,31 @@ enum AgentUsageProvider {
         return format.date(from: text) ?? ISO8601DateFormatter().date(from: text)
     }
 
+    /// OpenCode Desktop's own copy of the CLI (`rune-opencode.<channel>/cli/<version>/opencode-cli`), newest first,
+    /// so a Mac with only the desktop app can still ask for account limits.
+    static func openCodeDesktopCLIs(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [String] {
+        let support = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let channels = (try? FileManager.default.contentsOfDirectory(atPath: support.path)) ?? []
+        var found: [(path: String, modified: Date)] = []
+        for channel in channels where channel.hasPrefix("rune-opencode.") {
+            let versions = support.appendingPathComponent("\(channel)/cli", isDirectory: true)
+            let folders =
+                (try? FileManager.default.contentsOfDirectory(
+                    at: versions, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+            for folder in folders {
+                let binary = folder.appendingPathComponent("opencode-cli")
+                guard FileManager.default.isExecutableFile(atPath: binary.path) else { continue }
+                let modified =
+                    (try? folder.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                found.append((binary.path, modified))
+            }
+        }
+        return found.sorted { $0.modified > $1.modified }.map(\.path)
+    }
+
     static func openCode(now: Date = Date()) -> AgentUsageStatus {
-        let candidates = ["/opt/homebrew/bin/opencode", "/usr/local/bin/opencode", "/usr/bin/opencode"]
+        let candidates =
+            ["/opt/homebrew/bin/opencode", "/usr/local/bin/opencode", "/usr/bin/opencode"] + openCodeDesktopCLIs()
         guard let path = candidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) else {
             return .unavailable(.openCode, "OpenCode CLI not found")
         }

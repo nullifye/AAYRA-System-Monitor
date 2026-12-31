@@ -2,7 +2,7 @@
 
 **A tiny menu bar system monitor for macOS, with optional AI coding-agent usage.** Choose a spinning turbine or a CPU gauge meter for the menu bar. Click it for a dashboard of CPU, storage, memory, battery and network, or open the separate Agent Usage panel to check your coding agents. Click any card for the full details.
 
-Native Swift and SwiftUI · Apple Silicon · macOS 15 or later · about 1.9 MB
+Native Swift and SwiftUI · Apple Silicon · macOS 15 or later
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/hero-dark.png">
@@ -25,7 +25,7 @@ Native Swift and SwiftUI · Apple Silicon · macOS 15 or later · about 1.9 MB
 - 🔔 **Optional alerts.** You can turn on macOS notifications for a low battery, the startup disk nearly full, high memory pressure, or the CPU staying above 90% for several minutes. Each alert has its own threshold and is off by default. An alert fires once and waits until things are back to normal before it can fire again. Memory and CPU alerts name the app responsible, and clicking an alert opens the panel.
 - 📋 **Diagnostic snapshot.** Export a human-readable `.txt` summary of the current readings from the panel footer for troubleshooting. The save dialog offers separate, initially unchecked choices for IP addresses, serial numbers and process names. Wi-Fi names, MAC addresses, volume names and file paths are never exported; AAYRA does not upload the report or fetch anything for the export. Review the file before sharing it.
 - ⚙️ **Settings.** Launch at Login, a keyboard shortcut to open the panel from any app, icon animation, CPU % and network speed in the menu bar, which cards to show, refresh rate (1, 2 or 5 s), temperature unit,, an optional update check (off by default), and an opt-out for the public IP lookup.
-- 🪶 **Light.** About 2–4 % CPU while idling in the menu bar, and the whole app is about 1.9 MB.
+- 🪶 **Light.** About 2–4 % CPU while idling in the menu bar, with desktop widgets off.
 
 ## Agent Usage
 
@@ -293,3 +293,53 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs for
 - **1.4.** Optional update check against GitHub Releases (off by default). GPU card and detail panel (off by default). External drives and other volumes in Storage, with eject. Global keyboard shortcut (⌥⌘M by default) to open the panel. Top Processes rows expand to show an app's individual processes (one at a time). Detail panels respond to the first click and scroll when taller than the screen.
 - **1.3.** Quick-action buttons in detail panels (Manage Storage, Battery and Wi-Fi settings, Activity Monitor), processes grouped under their app's real name, live disk read/write speed, VPN indicator, optional network speed in the menu bar, author and links in Settings, scrolling detail panels on small screens, and charts and background refreshes that follow the refresh-rate setting.
 - **1.2.** Floating dashboard with big numbers, click-to-open detail panels, Settings window, SSD SMART health, deep battery details, redesigned per-core view, Control Center–style visuals.
+
+### Desktop widgets
+
+Desktop widgets are off on a fresh install. Open **AAYRA Settings → Desktop Widgets**
+and turn on **Show Widgets on Desktop**. The first time, a single AAYRA overview appears.
+Turn the switch off to close all widgets without losing your layout. When enabled,
+AAYRA restores the widgets on launch. The included helper can keep running when you
+close the menu bar app. No Apple Account is required.
+
+Right-click any widget or use
+its gear menu and choose **Add Widget**. Each type has one independent tile. Choose
+**Remove Widget** to close one. Removing the last tile brings back the overview.
+Use **Quit AAYRA Widget** to close them all. The helper follows AAYRA’s refresh
+interval for live usage. Battery and storage sample every ten seconds.
+
+Developers can still build the helper separately with `./build-widget.sh --open`.
+The regular `./build-app.sh` build includes the helper in AAYRA.app.
+
+- **AAYRA** shows CPU and memory. Medium adds network speeds. Large adds GPU, storage,
+  battery when available, disk speeds and a minute of CPU history.
+- **CPU**, **GPU**, **Memory**, **Storage**, **Network** and **Battery** show dedicated
+  readings with more detail at larger sizes.
+- **AI Usage** totals today's locally recorded tokens and lists selected agents with usage.
+  Hover over an agent for model names. Selecting **Codex** also shows its remaining limits when available
+  from recent local session logs. AI Usage checks local files about once a minute
+  while open. It does not fetch account data or require API keys.
+
+Drag a header to move a tile. Choose **Gear → Style → Edit Widget** to resize, then click the checkmark. You can also right-click to choose a size.
+Each position and size is saved independently. Widgets run outside the macOS Edit Widgets gallery.
+
+**Manage Widgets** opens a checklist. Show controls visibility and Combine puts selected
+widgets into one scrollable summary. Use **Combine All Widgets** or **Separate All Widgets**
+in the gear menu to switch the whole layout. The combined tile has its own size and look.
+
+**AI Agents → Follow AAYRA’s agent selection** is on by default. Change the agent
+checkboxes in AAYRA and the widget follows for agents with local token records. Turn
+this off to restore your separate widget list. Unchecking Codex hides its limits.
+The widget reads the installed app’s saved settings even while AAYRA is closed.
+Agent order, used versus remaining quota, reset time format and battery temperature
+unit also follow AAYRA. The overview follows Settings → Sections. Individual tiles,
+grouping and appearance remain under widget control. Widget edits stay local.
+
+Choose **This Widget** or **All Widgets** under **Gear → Style** to set meter style, accent or
+whether to keep colors when inactive. A global change replaces individual overrides for
+that setting. **Apply This Look to All** copies all three. **Use Global Settings** clears
+one tile’s overrides. Bars, rings and numbers apply to percentage meters.
+Active widgets follow macOS Light, Dark and Auto appearance. Inactive widgets use a charcoal background with muted monochrome text unless **Keep Color When Inactive** is enabled. The default
+**Color → System Accent** follows the Mac’s accent color. Custom colors stay selected.
+Automatic color returns when you hover over or edit a widget or reveal the desktop.
+When windows slide back into view, widgets return to charcoal even if Finder stays active.

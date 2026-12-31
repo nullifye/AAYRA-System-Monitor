@@ -64,6 +64,7 @@ struct SettingsView: View {
     @AppStorage(AppSettings.Key.showsSection(.memory)) private var showMemory = true
     @AppStorage(AppSettings.Key.showsSection(.battery)) private var showBattery = true
     @AppStorage(AppSettings.Key.showsSection(.network)) private var showNetwork = true
+    @ObservedObject private var widgets = DesktopWidgetController.shared
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     private let hasBattery = BatteryProvider.sample() != nil
@@ -113,6 +114,19 @@ struct SettingsView: View {
                     "⌥⌘M is also “Minimize All” in many apps; while AAYRA runs, it opens the panel instead. Pick another shortcut if you use that."
                 )
                 .foregroundStyle(.secondary)
+            }
+
+            Section {
+                Toggle("Show Widgets on Desktop", isOn: Binding(get: { widgets.enabled }, set: widgets.setEnabled))
+                    .disabled(widgets.changing)
+                if let failure = widgets.failure {
+                    Text(failure).foregroundStyle(.red)
+                }
+            } header: {
+                Text("Desktop Widgets")
+            } footer: {
+                Text("Use the gear on a widget to add more. Turning this off keeps your layout for next time.")
+                    .foregroundStyle(.secondary)
             }
 
             Section {

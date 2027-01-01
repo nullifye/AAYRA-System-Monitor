@@ -3,16 +3,6 @@ import SwiftUI
 
 // Building blocks shared by every detail panel: the panel frame, grouped sections and rows.
 
-/// Which card's detail panel is open.
-enum DetailKind: Hashable {
-    case cpu, gpu, storage, memory, battery, network
-    /// Agent Usage panel: one agent's card, or the combined "Other Agents" card.
-    case agent(AgentTool)
-    case otherAgents
-    /// The card of an agent that reports context fill rather than a token ledger.
-    case contextFill(AgentTool)
-}
-
 /// A button in a detail panel's header, e.g. "Manage Storage…".
 struct DetailAction {
     let title: String

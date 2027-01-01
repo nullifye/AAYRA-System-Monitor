@@ -108,8 +108,12 @@ enum Format {
 
     /// Follows the Temperature setting: the region's unit, or always °C / °F.
     static func temperature(celsius: Double) -> String {
+        temperature(celsius: celsius, unit: AppSettings.temperatureUnit)
+    }
+
+    static func temperature(celsius: Double, unit: AppSettings.TemperatureUnit) -> String {
         let value = Measurement(value: celsius, unit: UnitTemperature.celsius)
-        switch AppSettings.temperatureUnit {
+        switch unit {
         case .system: return temperatureFormatter.string(from: value)
         case .celsius: return fixedTemperatureFormatter.string(from: value)
         case .fahrenheit: return fixedTemperatureFormatter.string(from: value.converted(to: .fahrenheit))

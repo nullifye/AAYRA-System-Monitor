@@ -1,9 +1,20 @@
 import Foundation
 
+/// Which card's detail panel is open.
+enum DetailKind: Hashable {
+    case cpu, gpu, storage, memory, battery, network
+    /// Agent Usage panel: one agent's card, or the combined "Other Agents" card.
+    case agent(AgentTool)
+    case otherAgents
+    /// The card of an agent that reports context fill rather than a token ledger.
+    case contextFill(AgentTool)
+}
+
 /// User preferences, stored in UserDefaults. Settings views bind to these keys with `@AppStorage`;
 /// everything else reads the current value here, so changes apply straight away.
 enum AppSettings {
     enum Key {
+        static let desktopWidgets = "desktopWidgetsEnabled"
         static let animateIcon = "animateIcon"
         static let iconAnimationStyle = "iconAnimationStyle"
         static let showPercentInMenuBar = "showPercentInMenuBar"

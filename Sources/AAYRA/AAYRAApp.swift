@@ -119,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.monitor = monitor
         let controller = StatusItemController(monitor: monitor)
         statusController = controller
+        DesktopWidgetController.shared.start()
         if CommandLine.arguments.contains("--show-panel") {  // debugging aid
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { controller.showPopover() }
         }

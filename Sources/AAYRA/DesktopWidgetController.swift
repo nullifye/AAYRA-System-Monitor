@@ -7,7 +7,16 @@ final class DesktopWidgetController: ObservableObject {
     static let shared = DesktopWidgetController()
     private static let identifier = "local.aayra.desktopwidget"
     private var observation: AnyCancellable?
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
+
+    var restoreOnLaunch: Bool {
+        defaults.bool(forKey: AppSettings.Key.desktopWidgets)
+    }
+
     @Published private(set) var enabled = false
     @Published private(set) var changing = false
     @Published private(set) var failure: String?
@@ -24,28 +33,36 @@ final class DesktopWidgetController: ObservableObject {
             .sink { [weak self] _ in
                 guard let self else { return }
                 let running = self.helper != nil
-                if running != self.enabled { self.record(running) }
+                self.helperStateChanged(running)
             }
         if helper != nil {
             // An existing standalone widget was already opened explicitly.
-            record(true)
-        } else if defaults.bool(forKey: AppSettings.Key.desktopWidgets) {
-            setEnabled(true)
+            helperStateChanged(true)
+        } else if restoreOnLaunch {
+            openHelper()
         }
     }
 
-    private func record(_ value: Bool) {
+    // macOS may close the helper first during logout. Only explicit actions
+    // change the saved preference, never a workspace notification.
+    func helperStateChanged(_ running: Bool) {
+        guard !changing, enabled != running else { return }
+        enabled = running
+        failure = nil
+    }
+
+    private func finish(_ value: Bool) {
         enabled = value
         changing = false
         failure = nil
-        defaults.set(value, forKey: AppSettings.Key.desktopWidgets)
     }
 
     func setEnabled(_ value: Bool) {
         guard !changing else { return }
         failure = nil
+        defaults.set(value, forKey: AppSettings.Key.desktopWidgets)
         if !value {
-            guard let running = helper else { record(false); return }
+            guard let running = helper else { finish(false); return }
             changing = running.terminate()
             guard changing else {
                 failure = "Couldn’t close the desktop widgets. Try again."
@@ -55,14 +72,18 @@ final class DesktopWidgetController: ObservableObject {
                 for _ in 0..<30 {
                     try? await Task.sleep(for: .milliseconds(100))
                     guard changing, enabled else { return }
-                    if running.isTerminated || helper == nil { record(false); return }
+                    if running.isTerminated || helper == nil { finish(false); return }
                 }
                 changing = false
                 failure = "The widget is still running. Try again."
             }
             return
         }
-        guard helper == nil else { record(true); return }
+        openHelper()
+    }
+
+    private func openHelper() {
+        guard helper == nil else { finish(true); return }
         let url = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/AAYRA Widget.app")
         guard Bundle(url: url)?.bundleIdentifier == Self.identifier else {
             failure = "The desktop widget is missing. Install the complete AAYRA app."
@@ -74,7 +95,7 @@ final class DesktopWidgetController: ObservableObject {
         NSWorkspace.shared.openApplication(at: url, configuration: configuration) { [weak self] app, error in
             Task { @MainActor in
                 guard let self, self.changing else { return }
-                self.record(app != nil && error == nil)
+                self.finish(app != nil && error == nil)
                 self.failure = error?.localizedDescription
             }
         }

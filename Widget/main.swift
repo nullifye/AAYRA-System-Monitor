@@ -251,7 +251,11 @@ struct DesktopTile: View {
                 Menu {
                     controls
                     Divider()
-                    Button("Quit AAYRA Widget") { NSApp.terminate(nil) }
+                    Button("Quit AAYRA Widget") {
+                        UserDefaults(suiteName: MonitorPreferences.domain)?
+                            .set(false, forKey: AppSettings.Key.desktopWidgets)
+                        NSApp.terminate(nil)
+                    }
                 } label: { Image(systemName: "gearshape") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Widget settings")
             }

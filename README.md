@@ -299,7 +299,8 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs for
 Desktop widgets are off on a fresh install. Open **AAYRA Settings → Desktop Widgets**
 and turn on **Show Widgets on Desktop**. The first time, a single AAYRA overview appears.
 Turn the switch off to close all widgets without losing your layout. When enabled,
-AAYRA restores the widgets on launch. The included helper can keep running when you
+AAYRA restores the widgets on launch. Enable **Launch at Login** to restore them
+automatically after restarting your Mac and signing in. The helper can keep running when you
 close the menu bar app. No Apple Account is required.
 
 Right-click any widget or use
